@@ -4,6 +4,11 @@
 
 This file records user-facing changes for RemoteX.
 
+## [2.0.0-beta.1] — 2026-12-03
+
+- SFTP 工作区增加可收起的目录树和当前目录文件列表，沿用 RemoteX 主题。
+- 新增上传文件、上传文件夹、新建目录和新建文件的工具栏入口。
+
 ## [0.1.1] — 2026-11-21
 
 - 更新插件描述，增加 SFTP 管理、Docker 面板、主机监控、命令管理等功能介绍。
