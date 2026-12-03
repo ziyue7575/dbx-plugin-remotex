@@ -1190,7 +1190,12 @@ fn vendored_sspi_marks_ntlmv1_and_lm_as_unsupported() {
 
 #[test]
 fn client_build_encodes_the_package_version() {
-    assert_eq!(client_build(), 101); // 0.1.1 → 0*10000 + 1*100 + 1
+    // RDP 构建号使用主版本、次版本和补丁版本，忽略预发布后缀。
+    let major: u32 = env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap();
+    let minor: u32 = env!("CARGO_PKG_VERSION_MINOR").parse().unwrap();
+    let patch: u32 = env!("CARGO_PKG_VERSION_PATCH").parse().unwrap();
+
+    assert_eq!(client_build(), major * 10_000 + minor * 100 + patch);
 }
 
 #[test]
