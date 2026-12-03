@@ -1,5 +1,6 @@
 import { computed, ref, watch, type Ref } from "vue";
 import {
+  buildFileTreeChildren,
   createFileTreeRoot,
   flattenVisibleTreeRows,
   type SftpFileTreeNode,
@@ -7,7 +8,7 @@ import {
 import { filterSelectableSftpEntries } from "../../lib/actions/sftpContextMenu";
 import { normalizeRemotePath, pathFromUri } from "../../lib/paths/sftpRemotePaths";
 import { type SftpColumn, type SftpSanitizedEntry } from "../../lib/entries/sftpEntries";
-import { type SftpTypeFilter } from "../../lib/entries/sftpFileFilters";
+import { filterSftpEntries, type SftpTypeFilter } from "../../lib/entries/sftpFileFilters";
 import { useSftpRowSelection } from "../actions/useSftpRowSelection";
 import { useSftpRename } from "../actions/useSftpRename";
 import { useSftpNavigation } from "./useSftpNavigation";
@@ -16,7 +17,7 @@ import { useSftpTreeWorkspace } from "./useSftpTreeWorkspace";
 /**
  * 后段声明的 App 权威态以 getter（必要时配 setter）注入，本模块包装成既有
  * composable 要求的 Ref 契约：读走 getter，写回 App 原 ref（唯一权威态）。
- * 只读依赖用 computed；被下游写入的依赖（followDirectory/sftpTypeFilter）必须
+ * 只读依赖用 computed；被下游写入的依赖（例如 followDirectory）必须
  * 给 setter，否则写回会静默落在适配器上而不进 App。
  */
 function bindRef<T>(get: () => T, set?: (value: T) => void): Ref<T> {
@@ -56,9 +57,7 @@ export function useSftpWorkspace(options: {
   setFollowDirectory: (value: boolean) => void;
   getSftpShowHidden: () => boolean;
   getSftpSearch: () => string;
-  getSftpFiltersActive: () => boolean;
   getSftpTypeFilter: () => SftpTypeFilter;
-  setSftpTypeFilter: (value: SftpTypeFilter) => void;
   /** 晚于本模块声明的接线（惰性回调）。 */
   getPendingTerminalInput: () => string;
   persistState: () => void;
@@ -67,7 +66,6 @@ export function useSftpWorkspace(options: {
   resetLinkTargets: () => void;
   hydrateLinkTargets: (list: SftpSanitizedEntry[], isCurrent: () => boolean) => void;
   closeBookmarksMenu: () => void;
-  clearSftpSearch: () => void;
   clearRowSelection: () => void;
   selectFile: (entry: SftpSanitizedEntry, event: MouseEvent) => void;
   openEditorTab: (entry: SftpSanitizedEntry) => unknown;
@@ -82,18 +80,24 @@ export function useSftpWorkspace(options: {
   const sftpListingLoaded = ref(false);
   // sftp/home 探测结果：quick tab 置顶展示（获取失败时该项隐藏）。
   const sftpHomePath = ref("");
-  // 单栏文件树：文件夹与文件同树，目录懒加载。根固定连接根 "/"，可见行由
-  // 搜索/类型过滤在 flattenVisibleTreeRows 内完成；entries 仍是"当前目录"的
-  // 数据源，树节点在 loadDirectory 落地后同步子树。
+  // 实现计划：
+  // 1. 左栏沿用懒加载目录树，右栏仅展示当前目录。
+  // 2. 将搜索、范围选择和批量操作接入当前目录列表。
   const sftpTreeRoot = ref(createFileTreeRoot("/"));
-  const sftpTreeRows = computed(() =>
-    flattenVisibleTreeRows(sftpTreeRoot.value, {
-      search: options.getSftpSearch(),
-      type: options.getSftpTypeFilter() === "directory" ? "directory" : options.getSftpTypeFilter() === "file" ? "file" : "all",
-    }),
+  const currentDirectoryRows = computed(() =>
+    buildFileTreeChildren(entries.value, options.getSftpShowHidden()).map((node) => ({ node, depth: 0 })),
   );
+  const sftpTreeRows = computed(() => {
+    const visible = new Set(filterSftpEntries(
+      currentDirectoryRows.value.map((row) => row.node.entry),
+      options.getSftpSearch(),
+      options.getSftpTypeFilter(),
+      options.getSftpShowHidden(),
+    ));
+    return currentDirectoryRows.value.filter((row) => visible.has(row.node.entry));
+  });
   const sftpTreeEntries = computed(() => sftpTreeRows.value.map((row) => row.node.entry));
-  const sftpTreeTotalRows = computed(() => flattenVisibleTreeRows(sftpTreeRoot.value, {}));
+  const sftpTreeTotalRows = computed(() => flattenVisibleTreeRows(sftpTreeRoot.value, { type: "directory" }));
   // 已加载树节点全集（含被搜索/类型过滤隐藏或折叠在后代里的条目）：批量计数、
   // 删除/下载目标都以它为准，避免过滤/折叠把已选中的远端条目静默丢掉。
   function collectLoadedTreeEntries(node: SftpFileTreeNode, out: SftpSanitizedEntry[]): void {
@@ -103,7 +107,9 @@ export function useSftpWorkspace(options: {
   const loadedTreeEntries = computed(() => {
     const out: SftpSanitizedEntry[] = [];
     collectLoadedTreeEntries(sftpTreeRoot.value, out);
-    return out;
+    const byUri = new Map(out.map((entry) => [entry.uri, entry]));
+    for (const entry of entries.value) byUri.set(entry.uri, entry);
+    return [...byUri.values()];
   });
   // 当前行锚点条目（详情/右键菜单按它取整条元数据）。
   const selectedEntry = computed(() => entries.value.find((entry) => entry.uri === selectedPath.value));
@@ -124,8 +130,6 @@ export function useSftpWorkspace(options: {
   const canWrite = bindRef(options.getCanWrite);
   const followDirectory = bindRef(options.getFollowDirectory, options.setFollowDirectory);
   const sftpShowHidden = bindRef(options.getSftpShowHidden);
-  const sftpTypeFilter = bindRef(options.getSftpTypeFilter, options.setSftpTypeFilter);
-  const sftpFiltersActive = bindRef(options.getSftpFiltersActive);
   const isRdpConnection = bindRef(options.getIsRdpConnection);
   const localUiMode = bindRef(options.getLocalUiMode);
   const isLocalMode = bindRef(options.getIsLocalMode);
@@ -219,13 +223,12 @@ export function useSftpWorkspace(options: {
   } = useSftpTreeWorkspace({
     session: options.session, sudoMode, entries, currentPath, sftpListingLoaded, sftpShowHidden,
     sftpTreeRoot, selectedUris, selectedPath, lastClickedUri, sftpErrorKey: options.sftpErrorKey,
-    loadedTreeEntries, sftpTreePane: options.sftpTreePane, sftpFiltersActive, sftpTypeFilter,
+    loadedTreeEntries, sftpTreePane: options.sftpTreePane,
     sftpPaneOpen: options.sftpPaneOpen, isRdpConnection, localUiMode, isLocalMode, connected,
     followDirectory, activePaneCwd, sftpHomePath, showError: options.showError,
     loadDirectory: (path, fromTerminal, quiet) => loadDirectory(path, fromTerminal, quiet),
     refreshSftpHomePath: () => refreshSftpHomePath(),
     refreshDiskUsage: () => options.refreshDiskUsage(),
-    clearSftpSearch: () => options.clearSftpSearch(),
     openEditorTab: (entry) => options.openEditorTab(entry),
     setRenameDraft: (value) => { renameDraft.value = value; },
     commitRenameEntry: (entry) => commitRename(entry),
@@ -250,6 +253,7 @@ export function useSftpWorkspace(options: {
     sftpTreeRows,
     sftpTreeEntries,
     sftpTreeTotalRows,
+    currentDirectoryRows,
     loadedTreeEntries,
     selectedEntry,
     selectedEntries,

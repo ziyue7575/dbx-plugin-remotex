@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { computed, type ComponentPublicInstance } from "vue";
+import { computed, ref, type ComponentPublicInstance } from "vue";
 import {
   Archive,
+  ArrowUp,
+  ChevronsLeft,
+  ChevronsRight,
+  FolderTree,
+  Star,
   Check,
   ChevronRight,
   Copy,
@@ -51,10 +56,10 @@ import type { SftpSoftError } from "../../features/sftp/composables/listing/useS
 import { batchProgressPercent, type BatchProgressState } from "../../features/transfers/lib/sftpBatchProgress";
 import type { RemotePathSegment } from "../../features/sftp/lib/paths/remotePathInput";
 import { formatBytes } from "../../shared/lib/format";
-import { pathFromUri } from "../../features/sftp/lib/paths/sftpRemotePaths";
+import { parentPath as remoteParentPath, pathFromUri } from "../../features/sftp/lib/paths/sftpRemotePaths";
 
 /** 右侧 SFTP 工作区面板：路径工具栏（主目录/刷新/跟随/sudo/OTP/
- *  书签管理弹层）、面包屑导航、过滤/批量条、单栏文件树与右键菜单、底栏
+ *  书签管理弹层）、面包屑导航、过滤/批量条、目录树与文件列表、右键菜单、底栏
  *  状态和磁盘用量。状态与 RPC 仍由 App 的 SFTP composables 持有，本组件只
  *  渲染并上抛动作；面板根 <section> 的焦点/拖放/粘贴监听仍留在 App（同节
  *  点还承载指标/容器两个非 SFTP 视图），因此根 ref 语义不变。 */
@@ -78,6 +83,7 @@ const props = defineProps<{
   panelSurface: boolean;
   followDirectory: boolean;
   currentPath: string;
+  pathBarDraft: string;
   pathBarEditing: boolean;
   pathCrumbs: RemotePathSegment[];
   bookmarkSaving: boolean;
@@ -110,8 +116,8 @@ const props = defineProps<{
   dragActive: boolean;
   sftpDragDropTarget: string;
   sftpTreeEntries: ReadonlyArray<SftpSanitizedEntry>;
-  sftpTreeTotalRows: ReadonlyArray<SftpTreeRow>;
-  loadedTreeEntries: ReadonlyArray<SftpSanitizedEntry>;
+  sftpTreeTotalRows: SftpTreeRow[];
+  currentDirectoryCount: number;
   diskUsage: DiskUsage | undefined;
   folderUploadSupported: boolean;
   localCanSave: boolean;
@@ -126,7 +132,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "update:currentPath", value: string): void;
+  (e: "update:pathBarDraft", value: string): void;
   (e: "update:pathBarEditing", value: boolean): void;
   (e: "update:bookmarkLabelDraft", value: string): void;
   (e: "update:bookmarksOpen", value: boolean): void;
@@ -183,9 +189,9 @@ const emit = defineEmits<{
   (e: "extract-entry", entry: SftpSanitizedEntry): void;
 }>();
 
-const currentPathModel = computed({
-  get: () => props.currentPath,
-  set: (value: string) => emit("update:currentPath", value),
+const pathBarDraftModel = computed({
+  get: () => props.pathBarDraft,
+  set: (value: string) => emit("update:pathBarDraft", value),
 });
 const bookmarkLabelDraftModel = computed({
   get: () => props.bookmarkLabelDraft,
@@ -200,15 +206,35 @@ function setPathBarInputEl(el: Element | ComponentPublicInstance | null) {
   props.setPathBarInputEl?.(el instanceof HTMLInputElement ? el : null);
 }
 
+const sidebarOpen = ref(true);
+const showQuickPaths = ref(false);
+const directoryMenu = ref<SftpSanitizedEntry>();
+const directoryPane = ref<TreePaneApi | null>(null);
+const noSelection = new Set<string>();
+const parentPath = computed(() =>
+  props.pathBarEditing || props.currentPath === "/" ? undefined : remoteParentPath(props.currentPath),
+);
+const currentDirectory = computed<SftpSanitizedEntry>(() => ({
+  uri: `sftp:${props.currentPath || "/"}`,
+  name: props.pathCrumbs.at(-1)?.name || "/",
+  kind: "directory",
+}));
+
 function setTreePane(el: Element | ComponentPublicInstance | null) {
-  props.onTreePane?.((el as unknown as TreePaneApi | null) ?? null);
+  const list = el as unknown as TreePaneApi | null;
+  props.onTreePane?.(list && {
+    scrollPathToTop: (path) => sidebarOpen.value && !showQuickPaths.value
+      ? directoryPane.value?.scrollPathToTop(path) ?? Promise.resolve(false)
+      : Promise.resolve(false),
+    markDropTargetAt: (point) => list.markDropTargetAt(point),
+    resetHostDragCalibration: () => list.resetHostDragCalibration(),
+  });
 }
 </script>
 
 <template>
   <div class="path-toolbar">
-    <!-- 导航：主目录 → 刷新 → 跟随终端目录（上级目录走面包屑回跳，2026-10-29
-         体验反馈：独立「返回上一级」按钮与面包屑重复，移除）。 -->
+    <button class="icon-button" type="button" :title="t('folderPicker.parentDir')" :aria-label="t('folderPicker.parentDir')" :disabled="!connected || !parentPath" @click="parentPath && emit('go-to-path', parentPath)"><ArrowUp /></button>
     <button class="icon-button icon-amber" :title="t('home')" :aria-label="t('home')" :disabled="!connected" @click="emit('load-home')"><WorkbenchGlyph name="home" /></button>
     <button class="icon-button icon-cyan" :title="t('refresh')" :aria-label="t('refresh')" :disabled="!connected || loadingFiles" @click="emit('load-directory')"><WorkbenchGlyph name="refresh" :class="{ spinning: loadingFiles }" /></button>
     <!-- 跟随终端目录：开启时高亮图标，关闭时弱化；偏好与主终端 cwd 同步逻辑不变。 -->
@@ -230,7 +256,7 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
       <input
         v-show="pathBarEditing"
         :ref="setPathBarInputEl"
-        v-model="currentPathModel"
+        v-model="pathBarDraftModel"
         spellcheck="false"
         @keydown.enter="emit('submit-path-input')"
         @keydown.esc="emit('cancel-path-bar-edit')"
@@ -282,6 +308,10 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
     </div>
     <!-- 文件操作：粘贴 → OTP → sudo（sudo 是模式开关，固定在最右缘）。 -->
     <button class="icon-button" :title="t('sftpPaste.action')" :aria-label="t('sftpPaste.action')" :disabled="!connected || !canWrite || !sftpClipboard || pasteBusy" @click="emit('paste-clipboard')"><WorkbenchGlyph name="paste" /></button>
+    <button class="icon-button icon-cyan" type="button" :title="t('upload')" :aria-label="t('upload')" :disabled="!connected || !canWrite || loadingFiles || pathBarEditing" @click="emit('folder-menu-action', 'upload', currentDirectory)"><FileUp /></button>
+    <button v-if="folderUploadSupported" class="icon-button icon-cyan" type="button" :title="t('folderUpload.action')" :aria-label="t('folderUpload.action')" :disabled="!connected || !canWrite || loadingFiles || pathBarEditing" @click="emit('folder-menu-action', 'uploadFolder', currentDirectory)"><FolderUp /></button>
+    <button class="icon-button icon-amber" type="button" :title="t('newFolder')" :aria-label="t('newFolder')" :disabled="!connected || !canWrite || loadingFiles || pathBarEditing" @click="emit('folder-menu-action', 'mkdir', currentDirectory)"><FolderPlus /></button>
+    <button class="icon-button icon-amber" type="button" :title="t('sftpNewFile.action')" :aria-label="t('sftpNewFile.action')" :disabled="!connected || !canWrite || loadingFiles || pathBarEditing" @click="emit('folder-menu-action', 'newFile', currentDirectory)"><FilePlus /></button>
     <button class="icon-button icon-violet" :title="t('otpPanel.title')" :aria-label="t('otpPanel.title')" @click="emit('update:otpPanelOpen', true)"><WorkbenchGlyph name="otp-key" /></button>
     <button
       class="sudo-toggle"
@@ -293,10 +323,52 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
       @click="emit('toggle-sudo-mode')"
     >sudo</button>
   </div>
-  <!-- SFTP 面板主体：单栏文件树（文件夹 + 文件同列），无侧栏。 -->
   <div class="sftp-body">
+    <aside v-show="sidebarOpen" id="sftp-directory-sidebar" class="sftp-directory-sidebar" :aria-label="t('sftpSide.tree')">
+      <div class="sftp-directory-heading">
+        <button class="icon-button" type="button" :class="{ 'is-active': !showQuickPaths }" :aria-pressed="!showQuickPaths" :title="t('sftpSide.tree')" :aria-label="t('sftpSide.tree')" @click="showQuickPaths = false"><FolderTree /></button>
+        <button class="icon-button" type="button" :class="{ 'is-active': showQuickPaths }" :aria-pressed="showQuickPaths" :title="t('sftpSide.quick')" :aria-label="t('sftpSide.quick')" @click="showQuickPaths = true"><Star /></button>
+        <span></span>
+        <button class="icon-button" type="button" :title="t('sftpSide.collapse')" :aria-label="t('sftpSide.collapse')" aria-controls="sftp-directory-sidebar" aria-expanded="true" @click="sidebarOpen = false"><ChevronsLeft /></button>
+      </div>
+      <div v-if="showQuickPaths" class="sftp-directory-shortcuts">
+        <button v-for="bookmark in sftpBookmarks" :key="bookmark.id" type="button" :title="bookmark.path" :disabled="!connected" @click="emit('go-to-path', bookmark.path)"><Star />{{ bookmark.label }}</button>
+        <button v-for="path in quickPaths" :key="path" type="button" :title="path" :disabled="!connected" @click="emit('go-to-path', path)"><Folder />{{ path }}</button>
+      </div>
+      <ContextMenu v-else>
+        <ContextMenuTrigger class="contents">
+          <SftpTreePane
+            ref="directoryPane"
+            mode="navigation"
+            :rows="sftpTreeTotalRows"
+            :follow-padding="followDirectory"
+            :selected-uris="noSelection"
+            selected-path=""
+            :current-path="currentPath"
+            renaming-path=""
+            rename-draft=""
+            :rename-submitting="false"
+            :t="t"
+            :locale="locale"
+            @toggle="(node) => emit('toggle-sftp-tree-node', node)"
+            @open="(node) => emit('open-sftp-tree-node', node)"
+            @context="(node) => { directoryMenu = node.entry; }"
+            @contextmenu="(event: MouseEvent) => { if (!(event.target as HTMLElement).closest('.sftp-tree-row')) directoryMenu = undefined; }"
+          />
+        </ContextMenuTrigger>
+        <ContextMenuContent>
+          <template v-if="directoryMenu">
+            <ContextMenuItem @select="emit('go-to-path', pathFromUri(directoryMenu.uri))"><Folder />{{ t("openFolder") }}</ContextMenuItem>
+            <ContextMenuItem :disabled="!connected || loadingFiles" @select="emit('refresh-sftp-folder', directoryMenu)"><RefreshCw />{{ t("refresh") }}</ContextMenuItem>
+            <ContextMenuItem @select="emit('copy-text-to-clipboard', pathFromUri(directoryMenu.uri), 'sftpCopy.copiedPath')"><Copy />{{ t("sftpCopy.copyPath") }}</ContextMenuItem>
+          </template>
+          <ContextMenuItem v-else :disabled="!connected || loadingFiles" @select="emit('load-directory')"><RefreshCw />{{ t("refresh") }}</ContextMenuItem>
+        </ContextMenuContent>
+      </ContextMenu>
+    </aside>
     <div class="sftp-main">
     <div class="sftp-filter-bar">
+      <button v-if="!sidebarOpen" class="icon-button" type="button" :title="t('sftpSide.expand')" :aria-label="t('sftpSide.expand')" aria-controls="sftp-directory-sidebar" aria-expanded="false" @click="sidebarOpen = true"><ChevronsRight /></button>
       <label class="sftp-search-input">
         <Search />
         <input v-model="sftpSearchDraftModel" type="search" :placeholder="t('sftpSearch.placeholder')" spellcheck="false" />
@@ -329,6 +401,8 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
         <progress class="batch-progress-bar" :value="batchProgressPercent(batchProgress)" max="100" />
         <span class="batch-progress mono">{{ t("sftpBatch.progress", { done: batchProgress.done, total: batchProgress.total }) }}</span>
       </template>
+      <button @click="emit('batch-download')"><Download />{{ t("download") }}</button>
+      <button @click="emit('copy-selected-paths')"><Copy />{{ t("sftpCopy.copySelected") }}</button>
       <button :disabled="!canWrite || archiveBusy || batchDeleteSubmitting" @click="emit('batch-archive')"><Archive />{{ t("sftpBatch.archive") }}</button>
       <button class="danger" :disabled="!canWrite || archiveBusy || batchDeleteSubmitting" @click="emit('update:batchDeleteOpen', true)"><Trash2 />{{ t("sftpBatch.delete") }}</button>
       <button @click="emit('clear-row-selection')"><X />{{ t("sftpBatch.clear") }}</button>
@@ -346,12 +420,13 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
          行事件由 SftpTreePane 上抛 showFileMenu 设置负载，空白区由
          onFileAreaContextMenu 兜底；定位/碰撞/Esc/外点关闭均由 reka 承担。
          树行 contextmenu 不 preventDefault，好让事件继续到本触发器。 -->
+    <div class="sftp-list-heading">{{ t("name") }}</div>
     <ContextMenu :open="!!fileMenu" @update:open="(open) => { if (!open) emit('update:fileMenu', undefined); }">
       <ContextMenuTrigger class="contents">
         <SftpTreePane
           :ref="setTreePane"
+          mode="listing"
           :rows="sftpTreeRows"
-          :follow-padding="followDirectory"
           :selected-uris="selectedUriSet"
           :selected-path="selectedPath"
           :current-path="currentPath"
@@ -364,7 +439,6 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
           :external-drag-active="dragActive"
           :empty-text="sftpFiltersActive ? t('sftpSearch.noMatch') : ''"
           @contextmenu="(event: MouseEvent) => emit('file-area-context-menu', event)"
-          @toggle="(node) => emit('toggle-sftp-tree-node', node)"
           @select="(entry, event) => emit('select-tree-entry', entry, event)"
           @open="(node) => emit('open-sftp-tree-node', node)"
           @drop-on="(node, event) => emit('sftp-tree-drop', node, event)"
@@ -454,7 +528,7 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
           </template>
         </ContextMenuContent>
       </ContextMenu>
-      <footer class="file-footer"><span>{{ sftpFiltersActive ? t("sftpSearch.footerMatch", { matched: sftpTreeEntries.length, total: sftpTreeTotalRows.length }) : t("items", { count: loadedTreeEntries.length }) }}</span><span v-if="diskUsage" :title="`${diskUsage.filesystem} → ${diskUsage.mount}`">{{ formatBytes(diskUsage.availableBytes) }} {{ t("diskFreeOf", { total: formatBytes(diskUsage.totalBytes) }) }}</span><span>{{ currentPath }}</span></footer>
+      <footer class="file-footer"><span>{{ sftpFiltersActive ? t("sftpSearch.footerMatch", { matched: sftpTreeEntries.length, total: currentDirectoryCount }) : t("items", { count: sftpTreeEntries.length }) }}</span><span v-if="diskUsage" :title="`${diskUsage.filesystem} → ${diskUsage.mount}`">{{ formatBytes(diskUsage.availableBytes) }} {{ t("diskFreeOf", { total: formatBytes(diskUsage.totalBytes) }) }}</span><span>{{ currentPath }}</span></footer>
     </div>
   </div>
   <div v-if="dragActive" class="drop-overlay">
@@ -464,6 +538,45 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
 </template>
 
 <style scoped>
+.sftp-directory-sidebar {
+  display: flex;
+  flex: 0 0 clamp(110px, 43%, 320px);
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-inline-end: 1px solid var(--border);
+  background: var(--muted);
+}
+.sftp-directory-heading,
+.sftp-list-heading {
+  display: flex;
+  min-height: 32px;
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.sftp-directory-heading > span { flex: 1; }
+.sftp-directory-shortcuts { overflow: auto; }
+.sftp-directory-shortcuts > button {
+  display: flex;
+  width: 100%;
+  min-height: 28px;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  border: 0;
+  padding-inline: 8px;
+  background: transparent;
+  color: var(--foreground);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sftp-directory-shortcuts > button:hover:not(:disabled) { background: var(--accent); }
+.sftp-directory-shortcuts > button > svg { width: 14px; flex: none; }
+
 /* SFTP 面板扩展（工作包 B）：搜索/类型过滤、批量条、路径历史、属性弹窗。 */
 /* 2026-10-28：搜索行 33 → 22px（约 2/3），输入框/筛选器同步收紧。 */
 .sftp-filter-bar { display: flex; align-items: center; gap: 3px; border-bottom: 1px solid var(--border); padding: 2px 4px; }

@@ -68,9 +68,27 @@ function setupHarness() {
     nav, invoke, notices, showError, sudoMode,
     sftpSoftError: nav.sftpSoftError,
     sftpError, sftpErrorOpen, sftpErrorKey,
-    entries, loadingFiles,
+    currentPath, entries, loadingFiles,
   };
 }
+
+it("保留已加载目录，直到路径栏提交的目录加载成功", async () => {
+  const { nav, invoke, currentPath, loadingFiles } = setupHarness();
+  invoke.mockRejectedValueOnce(new Error("Permission denied"));
+  invoke.mockResolvedValueOnce({ entries: [] });
+
+  nav.beginPathBarEdit();
+  nav.pathBarDraft.value = "/restricted";
+  nav.submitPathInput();
+  await vi.waitFor(() => expect(loadingFiles.value).toBe(false));
+  expect(currentPath.value).toBe("/home/user");
+
+  nav.beginPathBarEdit();
+  nav.pathBarDraft.value = "/srv";
+  nav.submitPathInput();
+  await vi.waitFor(() => expect(loadingFiles.value).toBe(false));
+  expect(currentPath.value).toBe("/srv");
+});
 
 describe("useSftpNavigation quiet failure mode (issue #209)", () => {
   it("跟随失败静默：不弹通知/全局横幅，只设面板内软错误", async () => {

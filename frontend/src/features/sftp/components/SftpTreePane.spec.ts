@@ -10,6 +10,40 @@ afterEach(() => {
 });
 
 describe("SftpTreePane", () => {
+  it("navigates from the sidebar without toggling the branch or joining file selection", async () => {
+    const root = makeNode("/", "directory");
+    const wrapper = mountPane([row(root)], { mode: "navigation" });
+    const item = wrapper.get('[role="treeitem"]');
+
+    expect(item.text()).toContain("ROOT");
+    expect(item.attributes("data-sftp-drop-row")).toBeUndefined();
+    await item.trigger("click");
+    await item.trigger("dblclick");
+    expect(wrapper.emitted("open")).toEqual([[root]]);
+    expect(wrapper.emitted("select")).toBeUndefined();
+    expect(wrapper.emitted("toggle")).toBeUndefined();
+
+    await item.get(".sftp-tree-caret").trigger("click");
+    expect(wrapper.emitted("toggle")).toEqual([[root]]);
+    wrapper.unmount();
+  });
+
+  it("selects folders in the file listing and opens them on Enter", async () => {
+    const folder = makeNode("/var", "directory");
+    const wrapper = mountPane([row(folder)], { mode: "listing" });
+    const item = wrapper.get('[role="option"]');
+
+    expect(item.find(".sftp-tree-caret").exists()).toBe(false);
+    await item.trigger("click");
+    await item.trigger("keydown", { key: " " });
+    await item.trigger("keydown", { key: "Enter" });
+
+    expect(wrapper.emitted("select")).toHaveLength(2);
+    expect(wrapper.emitted("toggle")).toBeUndefined();
+    expect(wrapper.emitted("open")).toEqual([[folder]]);
+    wrapper.unmount();
+  });
+
   it("renders folder/file rows, localizes the root and indents by depth", () => {
     const root = makeNode("/", "directory", { expanded: true });
     const file = makeNode("/readme.txt");
