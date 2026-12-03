@@ -1,0 +1,57 @@
+# 实现计划：构建前端，打包 Windows x64 插件，校验并上传构建产物。
+name: Package RemoteX Windows x64
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  AWS_LC_SYS_PREBUILT_NASM: "1"
+  PYTHONUTF8: "1"
+
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.24.0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26.12.1"
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.x"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.1"
+      - name: Build frontend
+        run: |
+          pnpm --dir frontend install --frozen-lockfile
+          pnpm --dir frontend build
+      - name: Package and verify Windows x64 plugin
+        env:
+          DBX_PLUGIN_TARGET: windows-x64
+        run: |
+          npm install --global @dbx-app/plugin-cli@0.1.10
+          sdk_root="$(bash scripts/lib/sdk_root_shim.sh)"
+          export DBX_PLUGIN_SDK_ROOT="$sdk_root"
+          dbx-plugin package .
+          python scripts/release/verify_packaged_sdk.py
+          python scripts/release/check_candidates.py dist --expect windows-x64
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dbx-plugin-windows-x64
+          if-no-files-found: error
+          path: |
+            dist/*.dbxp
+            dist/*.artifact.json
