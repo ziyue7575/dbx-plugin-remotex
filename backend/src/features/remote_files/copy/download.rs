@@ -33,7 +33,7 @@ pub(super) async fn download_inner(
         if cancel.load(Ordering::Acquire) {
             return Err("canceled".to_string());
         }
-        let stat = ext::stat(&ssh, session_id, remote_path, ENCODING).await?;
+        let stat = ext::stat(&ssh, session_id, remote_path, ENCODING, false).await?;
         let directory = stat.get("kind").and_then(Value::as_str) == Some("directory");
         let started = if directory {
             ssh.start_tree_download(
