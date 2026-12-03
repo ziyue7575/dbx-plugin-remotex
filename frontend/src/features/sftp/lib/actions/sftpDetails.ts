@@ -4,7 +4,7 @@
 // 「stat 值优先 → ownerName/groupName 兜底 → entry 自带值 → fallbackPath」，
 // 渲染行只负责本地化与格式化，方便组件与父级共用同一套语义。
 import { formatBytes } from "../../../../shared/lib/format";
-import type { SftpEntryKind, SftpSanitizedEntry } from "../entries/sftpEntries";
+import { sftpModifiedMilliseconds, type SftpEntryKind, type SftpSanitizedEntry } from "../entries/sftpEntries";
 
 export interface SftpDetailInfo {
   path: string;
@@ -109,11 +109,9 @@ export function mergeSftpDetail(
   return detail;
 }
 
-function formatModified(modifiedAt: number | undefined, locale: string): string {
-  if (modifiedAt === undefined || !Number.isFinite(modifiedAt)) return PLACEHOLDER;
-  // sidecar 的 sftp/list、sftp/stat 都以秒返回 mtime；宿主桥/测试数据可能
-  // 已是毫秒。以 1e12 为界兼容两种单位（1970-2001 的秒值不会误判）。
-  const milliseconds = Math.abs(modifiedAt) < 1_000_000_000_000 ? modifiedAt * 1000 : modifiedAt;
+export function formatSftpModified(modifiedAt: number | undefined, locale: string): string {
+  const milliseconds = sftpModifiedMilliseconds(modifiedAt);
+  if (milliseconds === undefined || Math.abs(milliseconds) > 8.64e15) return PLACEHOLDER;
   try {
     return new Intl.DateTimeFormat(locale || undefined, DATE_OPTIONS).format(milliseconds);
   } catch {
@@ -159,7 +157,7 @@ export function sftpDetailRows(
     {
       key: "modified",
       label: t("sftpDetails.modified"),
-      value: formatModified(detail.modifiedAt, locale),
+      value: formatSftpModified(detail.modifiedAt, locale),
     },
     {
       key: "permissions",

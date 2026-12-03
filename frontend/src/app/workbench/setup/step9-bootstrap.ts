@@ -4,6 +4,7 @@
 import { computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { shouldLazyLoadSftpListing } from "../../lib/workbenchLayout";
 import { type WorkbenchToolbarActions } from "../../lib/workbenchToolbarActions";
+import type { SftpSortColumn } from "../../../features/sftp/lib/entries/sftpFileFilters";
 import { useHostDragBridge } from "../composables/useHostDragBridge";
 import { usePromptHints } from "../../../features/terminal/composables/ui/usePromptHints";
 import { useWorkbenchBootstrap } from "../composables/useWorkbenchBootstrap";
@@ -301,6 +302,11 @@ export function installWorkbenchBootstrap(deps: Deps) {
     sftpSoftError: sftpSoftError.value,
     fileMenuProtected: fileMenuProtected.value,
     sftpTreeRows: sftpTreeRows.value,
+    sftpSort: sort.value,
+    toggleSftpSort: (column: SftpSortColumn) => {
+      const previous = sort.value;
+      sort.value = { column, direction: previous.column === column && previous.direction === "asc" ? "desc" : "asc" };
+    },
     selectedUriSet: selectedUriSet.value,
     selectedPath: selectedPath.value,
     renameDraft: renameDraft.value,

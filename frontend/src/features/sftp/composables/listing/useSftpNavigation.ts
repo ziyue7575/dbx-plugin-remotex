@@ -1,6 +1,7 @@
 import { computed, nextTick, ref, type Ref } from "vue";
 import type { SftpEntryKind, SftpColumn } from "../../lib/entries/sftpEntries";
 import { createRequestEpoch } from "../../../../shared/lib/requestEpoch";
+import { resolveSftpLinkTargets } from "../../lib/entries/resolveSftpLinkTargets";
 import { sanitizeSftpEntries } from "../../lib/entries/sftpEntries";
 import { shouldOfferSudoRetryAfterFollowFailure } from "../../lib/entries/sftpErrors";
 import { resolveRemotePath, splitRemotePathSegments } from "../../lib/paths/remotePathInput";
@@ -82,26 +83,30 @@ const listEpoch = createRequestEpoch();
 const sftpSoftError = ref<SftpSoftError | null>(null);
 
 async function loadDirectory(path = currentPath.value, fromTerminal = false, quiet = false) {
-  if (!session.value) return;
+  const sessionId = session.value?.sessionId;
+  if (!sessionId) return;
   const normalized = normalizeRemotePath(path);
   const epochId = listEpoch.next();
+  const sudo = sudoMode.value;
+  const isCurrent = () => listEpoch.isCurrent(epochId) && session.value?.sessionId === sessionId && sudoMode.value === sudo;
   loadingFiles.value = true;
   if (!fromTerminal) { sftpError.value = ""; sftpErrorOpen.value = false; }
   if (fromTerminal || quiet) sftpSoftError.value = null;
   try {
-    const result = await window.dbxPlugin.invoke<{ entries: ListingEntry[] }>(sudoMode.value ? "sudo/listDir" : "sftp/list", {
-      sessionId: session.value.sessionId,
+    const result = await window.dbxPlugin.invoke<{ entries: ListingEntry[] }>(sudo ? "sudo/listDir" : "sftp/list", {
+      sessionId,
       path: normalized,
       // 属主/属组列开启时才要 owner/group 数据（sudo/listDir 恒定附带）。
       includeOwner: visibleColumns.value.includes("owner") || visibleColumns.value.includes("group"),
     });
-    if (!listEpoch.isCurrent(epochId)) return;
-    // R3-P2-3：响应容错——非数组/畸形行走 sanitize（null entries → 空数组、
-    // 缺 kind 的行降级为 file），单行坏数据不再让列表僵死或抛 pageerror。
-    entries.value = sanitizeSftpEntries(result.entries);
+    if (!isCurrent()) return;
+    const listing = sanitizeSftpEntries(result.entries);
+    const resolved = await resolveSftpLinkTargets(listing, sessionId, sudo, isCurrent);
+    if (!isCurrent()) return;
+    entries.value = resolved;
     onListingLoaded?.();
     resetLinkTargets();
-    void hydrateLinkTargets(entries.value, () => listEpoch.isCurrent(epochId));
+    void hydrateLinkTargets(entries.value, isCurrent);
     currentPath.value = normalized;
     selectedPath.value = "";
     clearRowSelection();
@@ -109,7 +114,7 @@ async function loadDirectory(path = currentPath.value, fromTerminal = false, qui
     void refreshDiskUsage();
     sftpSoftError.value = null;
   } catch (cause) {
-    if (!listEpoch.isCurrent(epochId)) return;
+    if (!isCurrent()) return;
     const message = cause instanceof Error ? cause.message : String(cause);
     if (fromTerminal || quiet) {
       // #209 跟随触发/连接后自动首拉：失败只落面板内软提示条，不再弹全局

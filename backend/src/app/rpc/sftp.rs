@@ -114,10 +114,17 @@ impl Plugin {
             "sftp/stat" => {
                 let session_id = required_string(&params, "sessionId")?;
                 let path = required_string(&params, "path")?;
-                // latin-1（M17 增量③）：整条 wire 路径还原字节后 raw LSTAT。
+                let follow_links = params
+                    .get("followLinks")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 let encoding = self.resolve_sftp_encoding(session_id);
                 self.runtime.block_on(crate::filesystem::sftp::ext::stat(
-                    &self.ssh, session_id, path, encoding,
+                    &self.ssh,
+                    session_id,
+                    path,
+                    encoding,
+                    follow_links,
                 ))
             }
 

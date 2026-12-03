@@ -1,6 +1,15 @@
+import { isSftpDirectoryLike, sftpModifiedMilliseconds } from "./sftpEntries";
+
+export type SftpSortColumn = "name" | "size" | "modified";
+export interface SftpSort {
+  column: SftpSortColumn;
+  direction: "asc" | "desc";
+}
+
 export interface SftpFilterableEntry {
   name: string;
   kind: "file" | "directory" | "symlink" | "other";
+  targetKind?: "directory" | "file";
 }
 
 export type SftpTypeFilter = "all" | "directory" | "file";
@@ -39,8 +48,29 @@ export function isHiddenEntry(name: string): boolean {
  * 优先」，排序行为不变。
  */
 export function sftpEntryRank(entry: SftpFilterableEntry): number {
-  const directory = entry.kind === "directory";
+  const directory = isSftpDirectoryLike(entry);
   return (directory ? 0 : 2) + (isHiddenEntry(entry.name) ? 1 : 0);
+}
+
+type SortableEntry = SftpFilterableEntry & { size?: number; modifiedAt?: number };
+
+export function compareSftpEntries(left: SortableEntry, right: SortableEntry, sort: SftpSort): number {
+  // 与原版列表一致，文件夹和隐藏项的分组不随升降序翻转。
+  const rank = sftpEntryRank(left) - sftpEntryRank(right);
+  if (rank !== 0) return rank;
+
+  const byName = left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: "base" });
+  const direction = sort.direction === "asc" ? 1 : -1;
+  if (sort.column === "name") return byName * direction;
+
+  const value = (entry: SortableEntry) => sort.column === "modified"
+    ? sftpModifiedMilliseconds(entry.modifiedAt)
+    : entry.kind === "file" && Number.isFinite(entry.size) ? entry.size : undefined;
+  const leftValue = value(left);
+  const rightValue = value(right);
+  if (leftValue === undefined) return rightValue === undefined ? byName : 1;
+  if (rightValue === undefined) return -1;
+  return (leftValue - rightValue) * direction || byName;
 }
 
 /**
@@ -58,7 +88,7 @@ export function filterSftpEntries<T extends SftpFilterableEntry>(
   const query = search.trim().toLowerCase();
   return entries.filter((entry) => {
     if (!showHidden && isHiddenEntry(entry.name)) return false;
-    if (type === "directory" && entry.kind !== "directory") return false;
+    if (type === "directory" && !isSftpDirectoryLike(entry)) return false;
     if (type === "file" && entry.kind !== "file") return false;
     if (query && !entry.name.toLowerCase().includes(query)) return false;
     return true;

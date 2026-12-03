@@ -52,6 +52,7 @@ export function row(node: SftpFileTreeNode, depth = 0): SftpTreeRow {
 export interface PaneProps {
   rows: SftpTreeRow[];
   mode?: "tree" | "navigation" | "listing";
+  sort?: import("../lib/entries/sftpFileFilters").SftpSort;
   selectedUris: Set<string>;
   selectedPath: string;
   currentPath: string;

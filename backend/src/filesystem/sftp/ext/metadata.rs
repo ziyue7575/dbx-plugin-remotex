@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// `sftp/stat` — metadata for one remote path. Uses lstat semantics so
-/// symlinks are reported as `symlink`, matching the `sftp/list` entries.
+/// `sftp/stat` 默认报告链接本身；显式跟随时只返回目标类型与查询路径。
 ///
 /// 路径来源分工（M17 增量③迁移）：前端传来的整条 wire 路径（`pathFromUri`）。
 /// latin-1 模式整条按 [`sftp_name::unescape_wire`] 还原后走裸包 LSTAT
@@ -16,20 +15,28 @@ pub async fn stat(
     session_id: &str,
     path: &str,
     encoding: NameEncoding,
+    follow_links: bool,
 ) -> Result<Value, String> {
     let path = normalize_remote_path(path)?;
     if encoding == NameEncoding::Latin1 {
         match runtime.raw_sftp_client(session_id).await {
             Ok(mut client) => {
-                let attrs = client
-                    .lstat(&sftp_name::unescape_wire(&path))
-                    .await
-                    .map_err(|error| format!("SFTP stat failed: {error}"))?;
+                let wire = sftp_name::unescape_wire(&path);
+                let attrs = if follow_links {
+                    client.stat(&wire).await
+                } else {
+                    client.lstat(&wire).await
+                }
+                .map_err(|error| format!("SFTP stat failed: {error}"))?;
+                let kind = crate::sessions::ssh::classify_raw_kind(attrs.permissions);
+                if follow_links {
+                    return Ok(json!({ "path": path, "kind": kind }));
+                }
                 let (owner_name, group_name) =
                     lookup_owner_group_names(runtime, session_id, &path).await;
                 return Ok(json!({
                     "path": path,
-                    "kind": crate::sessions::ssh::classify_raw_kind(attrs.permissions),
+                    "kind": kind,
                     "size": attrs.size,
                     "modifiedAt": attrs.mtime.map(u64::from),
                     "mode": attrs.permissions.map(format_permissions),
@@ -49,18 +56,24 @@ pub async fn stat(
         }
     }
     let sftp = runtime.sftp(session_id).await?;
-    let metadata = sftp
-        .lock()
-        .await
-        .symlink_metadata(path.clone())
-        .await
-        .map_err(|error| format!("SFTP stat failed: {error}"))?;
+    let metadata = {
+        let sftp = sftp.lock().await;
+        if follow_links {
+            sftp.metadata(path.clone()).await
+        } else {
+            sftp.symlink_metadata(path.clone()).await
+        }
+    }
+    .map_err(|error| format!("SFTP stat failed: {error}"))?;
     let kind = match metadata.file_type() {
         FileType::File => "file",
         FileType::Dir => "directory",
         FileType::Symlink => "symlink",
         FileType::Other => "other",
     };
+    if follow_links {
+        return Ok(json!({ "path": path, "kind": kind }));
+    }
     // SFTP 协议默认只返回 uid/gid 数字，user/group 字段为 None。
     // 如果 russh-sftp 没拿到名字，远程跑 `stat -c '%U %G'` 查。
     let (owner_name, group_name) = match (metadata.user.clone(), metadata.group.clone()) {

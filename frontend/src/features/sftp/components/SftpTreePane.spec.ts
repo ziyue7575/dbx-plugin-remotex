@@ -28,6 +28,27 @@ describe("SftpTreePane", () => {
     wrapper.unmount();
   });
 
+  it("renders listing metadata and emits the selected sort column", async () => {
+    const file = makeNode("/example.txt", "file", {
+      entry: { ...makeEntry("/example.txt", "file"), size: 2048, modifiedAt: 1_700_000_000, permissions: "0640" },
+    });
+    const wrapper = mountPane([row(file)], { mode: "listing", sort: { column: "name", direction: "asc" } });
+    const headings = wrapper.get(".sftp-list-heading");
+    expect(headings.findAll("button").map((button) => button.text())).toEqual(["name", "modified", "size"]);
+    expect(headings.text()).toContain("permissions");
+    expect(headings.get('button[title="name"]').attributes("aria-pressed")).toBe("true");
+    expect(headings.get('button[title="name"] svg').classes()).toContain("lucide-arrow-up");
+    await headings.get('button[title="modified"]').trigger("click");
+    expect(wrapper.emitted("sort")).toEqual([["modified"]]);
+
+    await wrapper.setProps({ sort: { column: "modified", direction: "desc" } });
+    expect(headings.get('button[title="modified"] svg').classes()).toContain("lucide-arrow-down");
+
+    const cells = wrapper.get('[role="option"]').findAll(".sftp-row-metadata");
+    expect(cells.map((cell) => cell.text())).toEqual([expect.stringContaining("2023"), "2.0 KiB", "-rw-r-----"]);
+    wrapper.unmount();
+  });
+
   it("selects folders in the file listing and opens them on Enter", async () => {
     const folder = makeNode("/var", "directory");
     const wrapper = mountPane([row(folder)], { mode: "listing" });
@@ -42,6 +63,24 @@ describe("SftpTreePane", () => {
     expect(wrapper.emitted("toggle")).toBeUndefined();
     expect(wrapper.emitted("open")).toEqual([[folder]]);
     wrapper.unmount();
+  });
+
+  it("opens directory links from the listing and gives them an expandable tree row", async () => {
+    const link = makeNode("/shared", "symlink", {
+      entry: { ...makeEntry("/shared", "symlink"), targetKind: "directory" },
+    });
+    const listing = mountPane([row(link)], { mode: "listing" });
+    await listing.get('[role="option"]').trigger("dblclick");
+    expect(listing.emitted("open")).toEqual([[link]]);
+    expect(listing.get(".sftp-tree-file-icon").classes()).toContain("is-link");
+    listing.unmount();
+
+    const navigation = mountPane([row(link)], { mode: "navigation" });
+    const item = navigation.get('[role="treeitem"]');
+    expect(item.attributes("aria-expanded")).toBe("false");
+    await item.get(".sftp-tree-caret").trigger("click");
+    expect(navigation.emitted("toggle")).toEqual([[link]]);
+    navigation.unmount();
   });
 
   it("renders folder/file rows, localizes the root and indents by depth", () => {

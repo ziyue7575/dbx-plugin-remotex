@@ -1,5 +1,6 @@
 import { nextTick, watch, type Ref } from "vue";
-import { sanitizeSftpEntries, type SftpSanitizedEntry } from "../../lib/entries/sftpEntries";
+import { resolveSftpLinkTargets } from "../../lib/entries/resolveSftpLinkTargets";
+import { isSftpDirectoryLike, sanitizeSftpEntries, type SftpSanitizedEntry } from "../../lib/entries/sftpEntries";
 import {
   applyFileTreeChildren,
   createFileTreeRoot,
@@ -70,12 +71,16 @@ export function useSftpTreeWorkspace(options: {
   async function listSftpDirectory(path: string): Promise<SftpSanitizedEntry[]> {
     const sessionId = session.value?.sessionId;
     if (!sessionId) return [];
-    const result = await window.dbxPlugin.invoke<{ entries: unknown }>(sudoMode.value ? "sudo/listDir" : "sftp/list", {
+    const sudo = sudoMode.value;
+    const result = await window.dbxPlugin.invoke<{ entries: unknown }>(sudo ? "sudo/listDir" : "sftp/list", {
       sessionId,
       path: normalizeRemotePath(path),
       includeOwner: false,
     });
-    return sanitizeSftpEntries(result.entries);
+    return resolveSftpLinkTargets(
+      sanitizeSftpEntries(result.entries), sessionId, sudo,
+      () => session.value?.sessionId === sessionId && sudoMode.value === sudo,
+    );
   }
 
   // 树行详情懒加载：树列表关闭了 includeOwner，悬浮详情图标时补一次 stat；
@@ -145,7 +150,7 @@ export function useSftpTreeWorkspace(options: {
         const nextPath = joinRemote(cursor, segment);
         let node = findFileTreeNode(root, nextPath);
         if (!node) return; // 隐藏项/已被删除：中止在最近的可用祖先。
-        if (node.kind !== "directory") return;
+        if (!isSftpDirectoryLike(node.entry)) return;
         node.expanded = true;
         if (!node.loaded) {
           const listing = currentPath.value === nextPath && sftpListingLoaded.value && listingBelongsToPath(entries.value, nextPath)
@@ -154,7 +159,7 @@ export function useSftpTreeWorkspace(options: {
           if (epoch !== sftpTreeRebuildSeq || !session.value) return;
           root = sftpTreeRoot.value;
           node = findFileTreeNode(root, nextPath);
-          if (!node || node.kind !== "directory") return;
+          if (!node || !isSftpDirectoryLike(node.entry)) return;
           node = applyFileTreeChildren(root, nextPath, listing, sftpShowHidden.value);
           if (!node) return;
           node.expanded = true;
@@ -164,7 +169,7 @@ export function useSftpTreeWorkspace(options: {
       }
       if (epoch !== sftpTreeRebuildSeq) return;
       const targetNode = findFileTreeNode(sftpTreeRoot.value, target);
-      if (targetNode?.kind === "directory") targetNode.expanded = true;
+      if (targetNode && isSftpDirectoryLike(targetNode.entry)) targetNode.expanded = true;
     } catch (cause) {
       if (epoch !== sftpTreeRebuildSeq) return;
       if (!options.quiet) showError(cause);
@@ -185,7 +190,7 @@ export function useSftpTreeWorkspace(options: {
     for (const path of paths) {
       if (epoch !== sftpTreeRebuildSeq || !session.value) return;
       const node = findFileTreeNode(sftpTreeRoot.value, path);
-      if (!node || node.kind !== "directory") continue;
+      if (!node || !isSftpDirectoryLike(node.entry)) continue;
       node.loading = true;
       try {
         const listing = await listSftpDirectory(path);
@@ -252,7 +257,7 @@ export function useSftpTreeWorkspace(options: {
 
   /** 收集当前展开且已加载的目录路径（重建树时保持展开分支）。 */
   function collectExpandedTreePaths(node: SftpFileTreeNode, paths: string[]): void {
-    if (node.kind !== "directory") return;
+    if (!isSftpDirectoryLike(node.entry)) return;
     if (node.expanded && node.loaded) paths.push(node.path);
     for (const child of node.children) collectExpandedTreePaths(child, paths);
   }
@@ -384,7 +389,7 @@ export function useSftpTreeWorkspace(options: {
    *  与 reveal 共用 epoch/session 守卫：列表返回时若树已重建、会话已切换或
    *  节点已被父级刷新替换，迟到结果直接丢弃，不向新树写旧子项。 */
   async function toggleSftpTreeNode(node: SftpFileTreeNode): Promise<void> {
-    if (node.kind !== "directory" || node.loading) return;
+    if (!isSftpDirectoryLike(node.entry) || node.loading) return;
     if (node.expanded) {
       node.expanded = false;
       return;
@@ -417,9 +422,12 @@ export function useSftpTreeWorkspace(options: {
   /** 双击/Enter 文件夹：进入该目录（loadDirectory 同时更新 currentPath/entries
    *  并清空选择，子树由 entries watcher 落地）。 */
   async function openSftpTreeNode(node: SftpFileTreeNode): Promise<void> {
-    if (node.kind === "directory") {
+    if (isSftpDirectoryLike(node.entry)) {
       node.expanded = true;
       await loadDirectory(node.path);
+      if (node.kind === "symlink" && currentPath.value === node.path) {
+        await revealSftpPath(node.path, { quiet: true });
+      }
       return;
     }
     // 树内文件打开走终端上方的编辑器页签；右键「预览」仍走 openEntry。
@@ -445,7 +453,7 @@ export function useSftpTreeWorkspace(options: {
       if (sftpTreeRoot.value.loaded) void revealSftpPath(path);
       return;
     }
-    if (node.kind !== "directory") return;
+    if (!isSftpDirectoryLike(node.entry)) return;
     applyFileTreeChildren(sftpTreeRoot.value, path, listing, sftpShowHidden.value);
     node.expanded = true;
     node.loaded = true;
