@@ -46,10 +46,10 @@ import {
   ContextMenuTrigger,
 } from "../../shared/ui/context-menu/index";
 import SftpTreePane from "../../features/sftp/components/SftpTreePane.vue";
-import type { SftpSanitizedEntry } from "../../features/sftp/lib/entries/sftpEntries";
+import { isSftpDirectoryLike, type SftpSanitizedEntry } from "../../features/sftp/lib/entries/sftpEntries";
 import type { SftpDetailInfo } from "../../features/sftp/lib/actions/sftpDetails";
 import type { SftpFileTreeNode, SftpTreeRow } from "../../features/sftp/lib/tree/sftpFileTree";
-import type { SftpTypeFilter } from "../../features/sftp/lib/entries/sftpFileFilters";
+import type { SftpSort, SftpSortColumn, SftpTypeFilter } from "../../features/sftp/lib/entries/sftpFileFilters";
 import { SFTP_BOOKMARKS_LIMIT, SFTP_BOOKMARK_LABEL_MAX_LENGTH, type SftpBookmark } from "../../features/sftp/lib/paths/sftpBookmarks";
 import type { CustomEditor, EditorConfig, KnownEditor } from "../../features/sftp/lib/editor/editorRules";
 import type { SftpSoftError } from "../../features/sftp/composables/listing/useSftpNavigation";
@@ -107,6 +107,8 @@ const props = defineProps<{
   fileMenu: SftpFileMenu | undefined;
   fileMenuProtected: boolean;
   sftpTreeRows: SftpTreeRow[];
+  sftpSort: SftpSort;
+  toggleSftpSort: (column: SftpSortColumn) => void;
   selectedUriSet: Set<string>;
   selectedPath: string;
   renamingPath: string;
@@ -420,12 +422,13 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
          行事件由 SftpTreePane 上抛 showFileMenu 设置负载，空白区由
          onFileAreaContextMenu 兜底；定位/碰撞/Esc/外点关闭均由 reka 承担。
          树行 contextmenu 不 preventDefault，好让事件继续到本触发器。 -->
-    <div class="sftp-list-heading">{{ t("name") }}</div>
     <ContextMenu :open="!!fileMenu" @update:open="(open) => { if (!open) emit('update:fileMenu', undefined); }">
       <ContextMenuTrigger class="contents">
         <SftpTreePane
           :ref="setTreePane"
           mode="listing"
+          :sort="sftpSort"
+          @sort="toggleSftpSort"
           :rows="sftpTreeRows"
           :selected-uris="selectedUriSet"
           :selected-path="selectedPath"
@@ -469,7 +472,8 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
             </template>
           </template>
           <template v-else-if="fileMenu">
-            <ContextMenuItem v-if="fileMenu.entry.kind === 'directory' || fileMenu.entry.kind === 'file'" @select="emit('open-entry', fileMenu.entry)"><Folder v-if="fileMenu.entry.kind === 'directory'" /><FileText v-else />{{ fileMenu.entry.kind === "directory" ? t("openFolder") : t("preview") }}</ContextMenuItem>
+            <ContextMenuItem v-if="isSftpDirectoryLike(fileMenu.entry)" @select="emit('go-to-path', pathFromUri(fileMenu.entry.uri))"><Folder />{{ t("openFolder") }}</ContextMenuItem>
+            <ContextMenuItem v-else-if="fileMenu.entry.kind === 'file'" @select="emit('open-entry', fileMenu.entry)"><FileText />{{ t("preview") }}</ContextMenuItem>
             <ContextMenuItem v-if="fileMenu.entry.kind === 'file' || fileMenu.entry.kind === 'directory'" @select="emit('download-entry', fileMenu.entry, sudoMode && canWrite && fileMenu.entry.kind === 'file')"><Download />{{ t("download") }}</ContextMenuItem>
             <ContextMenuItem v-if="fileMenu.entry.kind === 'directory'" :disabled="!connected || loadingFiles" @select="emit('refresh-sftp-folder', fileMenu.entry)"><RefreshCw />{{ t("refresh") }}</ContextMenuItem>
             <!-- 文件夹行右键：新建/上传落在被右键的目录内（不是面板当前目录）。 -->

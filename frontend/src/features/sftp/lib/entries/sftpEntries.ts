@@ -13,6 +13,7 @@ export interface SftpSanitizedEntry {
   name: string;
   uri: string;
   kind: SftpEntryKind;
+  targetKind?: "directory" | "file";
   size?: number;
   modifiedAt?: number;
   permissions?: string;
@@ -23,6 +24,32 @@ export interface SftpSanitizedEntry {
   group?: string;
   /** M14-B：显示名不可忠实还原（wire 名含 U+FFFD）时由 sidecar 标记。 */
   lossy?: boolean;
+}
+
+export function isSftpDirectoryLike(entry: { kind: SftpEntryKind; targetKind?: "directory" | "file" }): boolean {
+  return entry.kind === "directory" || (entry.kind === "symlink" && entry.targetKind === "directory");
+}
+
+/** sidecar 通常返回秒，宿主也可能传入毫秒。 */
+export function sftpModifiedMilliseconds(value?: number): number | undefined {
+  if (value === undefined || !Number.isFinite(value)) return undefined;
+  return Math.abs(value) < 1_000_000_000_000 ? value * 1000 : value;
+}
+
+export function formatSftpPermissions(permissions: string | undefined, kind: SftpEntryKind): string {
+  if (!permissions || !/^[0-7]{3,4}$/.test(permissions)) return permissions || "—";
+  const mode = Number.parseInt(permissions, 8);
+  const type = kind === "directory" ? "d" : kind === "symlink" ? "l" : "-";
+  const groups = [
+    { shift: 6, special: 0o4000, active: "s", inactive: "S" },
+    { shift: 3, special: 0o2000, active: "s", inactive: "S" },
+    { shift: 0, special: 0o1000, active: "t", inactive: "T" },
+  ];
+  return type + groups.map(({ shift, special, active, inactive }) => {
+    const bits = (mode >> shift) & 0o7;
+    const execute = mode & special ? (bits & 1 ? active : inactive) : (bits & 1 ? "x" : "-");
+    return `${bits & 4 ? "r" : "-"}${bits & 2 ? "w" : "-"}${execute}`;
+  }).join("");
 }
 
 const KNOWN_KINDS: readonly SftpEntryKind[] = ["file", "directory", "symlink", "other"];
@@ -90,11 +117,15 @@ export function sanitizeSftpEntries(value: unknown): SftpSanitizedEntry[] {
     if (typeof record.name !== "string" || !record.name) continue;
     if (typeof record.uri !== "string" || !record.uri) continue;
     const kind = KNOWN_KINDS.find((candidate) => candidate === record.kind) ?? "file";
+    const { targetKind, ...fields } = record;
     entries.push({
-      ...(record as Omit<SftpSanitizedEntry, "kind">),
+      ...(fields as Omit<SftpSanitizedEntry, "kind">),
       name: record.name,
       uri: record.uri,
       kind,
+      ...(kind === "symlink" && (targetKind === "directory" || targetKind === "file")
+        ? { targetKind }
+        : {}),
       size: typeof record.size === "number" ? record.size : undefined,
       modifiedAt: typeof record.modifiedAt === "number" ? record.modifiedAt : undefined,
       permissions: typeof record.permissions === "string" ? record.permissions : undefined,

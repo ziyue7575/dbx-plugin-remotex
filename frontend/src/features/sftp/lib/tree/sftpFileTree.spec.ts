@@ -83,6 +83,25 @@ describe("sftp file tree model", () => {
     ]);
   });
 
+  it("sorts each file group by the selected column and direction", () => {
+    const entries = [
+      { ...entry("file10"), size: 2, modifiedAt: 1_700_000_000 },
+      { ...entry("file2"), size: 20, modifiedAt: 1_600_000_000_000 },
+      entry("unknown"),
+      entry(".hidden"),
+      { ...entry("docs", "directory"), modifiedAt: 1_900_000_000 },
+    ];
+    const sortedNames = (column: "name" | "modified" | "size", direction: "asc" | "desc") =>
+      buildFileTreeChildren(entries, true, { column, direction }).map((node) => node.name);
+
+    expect(sortedNames("name", "asc")).toEqual(["docs", "file2", "file10", "unknown", ".hidden"]);
+    expect(sortedNames("name", "desc")).toEqual(["docs", "unknown", "file10", "file2", ".hidden"]);
+    expect(sortedNames("size", "asc")).toEqual(["docs", "file10", "file2", "unknown", ".hidden"]);
+    expect(sortedNames("size", "desc")).toEqual(["docs", "file2", "file10", "unknown", ".hidden"]);
+    expect(sortedNames("modified", "asc")).toEqual(["docs", "file2", "file10", "unknown", ".hidden"]);
+    expect(sortedNames("modified", "desc")).toEqual(["docs", "file10", "file2", "unknown", ".hidden"]);
+  });
+
   it("includes hidden entries when showHidden is true and groups them after visible peers", () => {
     const nodes = buildFileTreeChildren(
       [entry("beta", "directory"), entry(".secret"), entry("__pycache__", "directory"), entry(".env"), entry("notes.txt")],
@@ -91,6 +110,19 @@ describe("sftp file tree model", () => {
     expect(nodes).toHaveLength(5);
     // 自上而下：可见文件夹 → 隐藏文件夹 → 可见文件 → 隐藏文件。
     expect(nodes.map((node) => node.name)).toEqual(["beta", "__pycache__", "notes.txt", ".env", ".secret"]);
+  });
+
+  it("shows and expands only directory links in the directory tree", () => {
+    const link = { ...entry("shared", "symlink"), targetKind: "directory" as const };
+    const other = { ...entry("notes", "symlink"), targetKind: "file" as const };
+    const root = filledRoot([link, other, entry("missing", "symlink")]);
+
+    applyFileTreeChildren(root, "/shared", [entry("docs", "directory", "/shared")]);
+    expect(paths(root, { type: "directory" })).toEqual(["/", "/shared", "/shared/docs"]);
+    expect(findFileTreeNode(root, "/shared")?.kind).toBe("symlink");
+
+    applyFileTreeChildren(root, "/", [link, other]);
+    expect(paths(root, { type: "directory" })).toEqual(["/", "/shared", "/shared/docs"]);
   });
 
   it("applies children, finds nodes, expands the parent and drops stale apply results", () => {

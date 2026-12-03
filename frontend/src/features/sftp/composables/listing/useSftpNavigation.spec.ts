@@ -90,6 +90,27 @@ it("保留已加载目录，直到路径栏提交的目录加载成功", async (
   expect(currentPath.value).toBe("/srv");
 });
 
+it("保留符号链接身份并识别目录目标，失效链接不拦截列表加载", async () => {
+  const h = setupHarness();
+  h.invoke.mockResolvedValueOnce({ entries: [
+    { uri: "sftp:/home/user/shared", name: "shared", kind: "symlink" },
+    { uri: "sftp:/home/user/missing", name: "missing", kind: "symlink" },
+    { uri: "sftp:/home/user/notes", name: "notes", kind: "file" },
+  ] });
+  h.invoke.mockResolvedValueOnce({ kind: "directory" });
+  h.invoke.mockRejectedValueOnce(new Error("broken link"));
+
+  await h.nav.loadDirectory();
+
+  expect(h.invoke).toHaveBeenCalledWith("sftp/stat", {
+    sessionId: "s1", path: "/home/user/shared", followLinks: true,
+  });
+  expect(h.invoke).toHaveBeenCalledTimes(3);
+  expect(h.entries.value[0]).toMatchObject({ kind: "symlink", targetKind: "directory" });
+  expect(h.entries.value[1]).not.toHaveProperty("targetKind");
+  expect(h.showError).not.toHaveBeenCalled();
+});
+
 describe("useSftpNavigation quiet failure mode (issue #209)", () => {
   it("跟随失败静默：不弹通知/全局横幅，只设面板内软错误", async () => {
     const h = setupHarness();

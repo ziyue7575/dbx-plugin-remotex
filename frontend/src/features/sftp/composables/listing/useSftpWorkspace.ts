@@ -8,7 +8,7 @@ import {
 import { filterSelectableSftpEntries } from "../../lib/actions/sftpContextMenu";
 import { normalizeRemotePath, pathFromUri } from "../../lib/paths/sftpRemotePaths";
 import { type SftpColumn, type SftpSanitizedEntry } from "../../lib/entries/sftpEntries";
-import { filterSftpEntries, type SftpTypeFilter } from "../../lib/entries/sftpFileFilters";
+import { filterSftpEntries, type SftpSort, type SftpTypeFilter } from "../../lib/entries/sftpFileFilters";
 import { useSftpRowSelection } from "../actions/useSftpRowSelection";
 import { useSftpRename } from "../actions/useSftpRename";
 import { useSftpNavigation } from "./useSftpNavigation";
@@ -39,6 +39,7 @@ export function useSftpWorkspace(options: {
   terminalCwd: Ref<string>;
   sftpPaneOpen: Ref<boolean>;
   visibleColumns: Ref<SftpColumn[]>;
+  sort: Ref<SftpSort>;
   directoryTrackingSupported: Ref<boolean | undefined>;
   directoryParser: { reset(): void };
   sftpTreePane: Ref<{ scrollPathToTop(path: string): Promise<boolean> } | null>;
@@ -85,7 +86,7 @@ export function useSftpWorkspace(options: {
   // 2. 将搜索、范围选择和批量操作接入当前目录列表。
   const sftpTreeRoot = ref(createFileTreeRoot("/"));
   const currentDirectoryRows = computed(() =>
-    buildFileTreeChildren(entries.value, options.getSftpShowHidden()).map((node) => ({ node, depth: 0 })),
+    buildFileTreeChildren(entries.value, options.getSftpShowHidden(), options.sort.value).map((node) => ({ node, depth: 0 })),
   );
   const sftpTreeRows = computed(() => {
     const visible = new Set(filterSftpEntries(

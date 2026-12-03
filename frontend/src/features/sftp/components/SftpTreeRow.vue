@@ -2,6 +2,7 @@
 // 单行文件树（SftpTreePane 的呈现层）：只做行内 DOM 与交互事件的语义化上抛
 // （选中/展开/打开/右键/改名/键盘/详情卡/拖放），节点状态与虚拟窗口由父级
 // 维护。样式必须与行同处一个 scoped 块：父级 scoped CSS 到不了子组件内部。
+import { computed } from "vue";
 import {
   ChevronDown,
   ChevronRight,
@@ -13,11 +14,14 @@ import {
   Link2,
   TriangleAlert,
 } from "@lucide/vue";
-import type { SftpSanitizedEntry } from "../lib/entries/sftpEntries";
+import { formatSftpPermissions, isSftpDirectoryLike, type SftpSanitizedEntry } from "../lib/entries/sftpEntries";
+import { formatSftpModified } from "../lib/actions/sftpDetails";
+import { formatBytes } from "../../../shared/lib/format";
 import type { SftpFileTreeNode } from "../lib/tree/sftpFileTree";
 
 const props = defineProps<{
   mode?: "tree" | "navigation" | "listing";
+  locale?: string;
   row: { node: SftpFileTreeNode; depth: number; index: number };
   tabIndex: number;
   /** 行的展示名（根节点统一显示为 "/"，由父级决定）。 */
@@ -50,6 +54,15 @@ const emit = defineEmits<{
   (event: "row-drop", node: SftpFileTreeNode, dragEvent: DragEvent): void;
 }>();
 
+const entry = computed(() => props.row.node.entry);
+const directoryLike = computed(() => isSftpDirectoryLike(entry.value));
+const modifiedLabel = computed(() => formatSftpModified(entry.value.modifiedAt, props.locale ?? ""));
+const sizeLabel = computed(() => {
+  const { kind, size } = entry.value;
+  return kind === "file" && size !== undefined && Number.isFinite(size) ? formatBytes(size) : "—";
+});
+const permissionsLabel = computed(() => formatSftpPermissions(entry.value.permissions, entry.value.kind));
+
 function onRowClick(event: MouseEvent) {
   // 双击的第二次 click（detail > 1）忽略：首击已选中/展开，dblclick 只
   // 负责 open，避免同一行连发两次动作。
@@ -62,7 +75,7 @@ function onRowClick(event: MouseEvent) {
     return;
   }
   emit("select", node.entry, event);
-  if (props.mode !== "listing" && node.kind === "directory" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+  if (props.mode !== "listing" && directoryLike.value && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
     emit("toggle", node);
   }
 }
@@ -99,15 +112,16 @@ function onDrop(event: DragEvent) {
   <div
     class="sftp-tree-row"
     :class="{
+      'is-listing': mode === 'listing',
       'is-current': current,
       'is-selected': selected,
-      'is-file': row.node.kind !== 'directory',
+      'is-file': !directoryLike,
       'is-drop-target': dragOver,
     }"
     :role="mode === 'listing' ? 'option' : 'treeitem'"
     :aria-level="mode === 'listing' ? undefined : row.depth + 1"
     :aria-current="mode === 'navigation' && current ? 'location' : undefined"
-    :aria-expanded="mode !== 'listing' && row.node.kind === 'directory' ? (row.node.expanded ? 'true' : 'false') : undefined"
+    :aria-expanded="mode !== 'listing' && directoryLike ? (row.node.expanded ? 'true' : 'false') : undefined"
     :aria-selected="selected ? 'true' : 'false'"
     :data-tree-index="row.index"
     :data-sftp-drop-row="mode !== 'navigation' ? '' : undefined"
@@ -123,7 +137,7 @@ function onDrop(event: DragEvent) {
     @drop="mode !== 'navigation' && onDrop($event)"
   >
     <button
-      v-if="mode !== 'listing' && row.node.kind === 'directory'"
+      v-if="mode !== 'listing' && directoryLike"
       type="button"
       class="sftp-tree-caret"
       :aria-label="caretLabel"
@@ -137,55 +151,59 @@ function onDrop(event: DragEvent) {
     </button>
     <span v-else-if="mode !== 'listing'" class="sftp-tree-caret-spacer" aria-hidden="true"></span>
 
-    <FolderOpen v-if="row.node.kind === 'directory' && row.node.expanded" class="sftp-tree-dir-icon" />
-    <FolderClosed v-else-if="row.node.kind === 'directory'" class="sftp-tree-dir-icon" />
-    <Link2 v-else-if="row.node.kind === 'symlink'" class="sftp-tree-file-icon is-link" />
-    <FileText v-else-if="row.node.kind === 'other'" class="sftp-tree-file-icon is-other" />
-    <FileIcon v-else class="sftp-tree-file-icon" />
+    <div class="sftp-row-name-cell">
+      <FolderOpen v-if="row.node.kind === 'directory' && row.node.expanded" class="sftp-tree-dir-icon" />
+      <FolderClosed v-else-if="row.node.kind === 'directory'" class="sftp-tree-dir-icon" />
+      <Link2 v-else-if="row.node.kind === 'symlink'" class="sftp-tree-file-icon is-link" />
+      <FileText v-else-if="row.node.kind === 'other'" class="sftp-tree-file-icon is-other" />
+      <FileIcon v-else class="sftp-tree-file-icon" />
 
-    <input
-      v-if="renaming"
-      :value="renameValue"
-      class="rename-input"
-      :disabled="renameSubmitting"
-      spellcheck="false"
-      autofocus
-      @input="emit('rename-input', $event)"
-      @click.stop
-      @dblclick.stop
-      @keydown.stop
-      @keydown.enter.stop.prevent="emit('rename-commit', row.node)"
-      @keydown.escape.stop.prevent="emit('rename-cancel')"
-      @blur="emit('rename-commit', row.node)"
-    />
-    <span v-else class="sftp-tree-name" :title="name">
-      {{ name }}<small v-if="mode === 'listing' && row.node.entry.permissions" class="sftp-row-permissions">{{ row.node.entry.permissions }}</small>
-    </span>
-    <TriangleAlert
-      v-if="row.node.entry.lossy"
-      class="sftp-lossy-icon"
-      :title="t('sftpName.lossyTitle')"
-    />
-    <button
-      type="button"
-      class="sftp-tree-info"
-      :aria-label="t('sftpDetails.title')"
-      @click.stop
-      @dblclick.stop
-      @keydown.stop
-      @mouseenter="onInfoEnter($event)"
-      @mouseleave="emit('info-hide')"
-      @focus="onInfoFocus($event)"
-      @blur="emit('info-hide')"
-    >
-      <Info />
-    </button>
+      <input
+        v-if="renaming"
+        :value="renameValue"
+        class="rename-input"
+        :disabled="renameSubmitting"
+        spellcheck="false"
+        autofocus
+        @input="emit('rename-input', $event)"
+        @click.stop
+        @dblclick.stop
+        @keydown.stop
+        @keydown.enter.stop.prevent="emit('rename-commit', row.node)"
+        @keydown.escape.stop.prevent="emit('rename-cancel')"
+        @blur="emit('rename-commit', row.node)"
+      />
+      <span v-else class="sftp-tree-name" :title="name">{{ name }}</span>
+      <TriangleAlert
+        v-if="row.node.entry.lossy"
+        class="sftp-lossy-icon"
+        :title="t('sftpName.lossyTitle')"
+      />
+      <button
+        type="button"
+        class="sftp-tree-info"
+        :aria-label="t('sftpDetails.title')"
+        @click.stop
+        @dblclick.stop
+        @keydown.stop
+        @mouseenter="onInfoEnter($event)"
+        @mouseleave="emit('info-hide')"
+        @focus="onInfoFocus($event)"
+        @blur="emit('info-hide')"
+      >
+        <Info />
+      </button>
+    </div>
+    <template v-if="mode === 'listing'">
+      <span class="sftp-row-metadata" :title="modifiedLabel">{{ modifiedLabel }}</span>
+      <span class="sftp-row-metadata" :title="sizeLabel">{{ sizeLabel }}</span>
+      <span class="sftp-row-metadata sftp-row-permissions" :title="permissionsLabel">{{ permissionsLabel }}</span>
+    </template>
   </div>
 </template>
 
 <style scoped>
 .sftp-row-permissions {
-  margin-inline-start: 0.65em;
   color: var(--muted-foreground);
   font-family: var(--terminal-font-family);
 }
@@ -195,6 +213,29 @@ function onDrop(event: DragEvent) {
   min-height: 28px;
   flex: 0 0 28px;
   outline: none;
+}
+
+.sftp-row-name-cell { display: contents; }
+
+.sftp-tree-row.is-listing {
+  display: grid;
+  grid-template-columns: var(--sftp-list-columns);
+  gap: 6px;
+  padding-inline-end: 8px;
+}
+
+.is-listing .sftp-row-name-cell {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.sftp-row-metadata {
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
 }
 
 .sftp-tree-row:focus-visible {
@@ -221,8 +262,8 @@ function onDrop(event: DragEvent) {
 
 /* 宿主同款 Lucide 线性文件夹/文件：与宿主树一致的 14px 尺寸（无彩色底块），
    琥珀色文件夹 + 蓝色文件 + 青色符号链接；描边也沿用 Lucide 默认 2。 */
-.sftp-tree-row > svg.sftp-tree-dir-icon,
-.sftp-tree-row > svg.sftp-tree-file-icon {
+.sftp-row-name-cell > svg.sftp-tree-dir-icon,
+.sftp-row-name-cell > svg.sftp-tree-file-icon {
   width: 14px;
   height: 14px;
   flex: 0 0 14px;
@@ -230,10 +271,10 @@ function onDrop(event: DragEvent) {
   stroke-width: 2;
 }
 
-.sftp-tree-row > svg.sftp-tree-dir-icon { color: var(--tone-amber); }
-.sftp-tree-row > svg.sftp-tree-file-icon { color: var(--tone-blue); }
-.sftp-tree-row > svg.sftp-tree-file-icon.is-link { color: var(--tone-cyan); }
-.sftp-tree-row > svg.sftp-tree-file-icon.is-other { color: var(--muted-foreground); }
+.sftp-row-name-cell > svg.sftp-tree-dir-icon { color: var(--tone-amber); }
+.sftp-row-name-cell > svg.sftp-tree-file-icon { color: var(--tone-blue); }
+.sftp-row-name-cell > svg.sftp-tree-file-icon.is-link { color: var(--tone-cyan); }
+.sftp-row-name-cell > svg.sftp-tree-file-icon.is-other { color: var(--muted-foreground); }
 
 .sftp-tree-name {
   min-width: 0;

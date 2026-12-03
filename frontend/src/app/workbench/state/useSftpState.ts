@@ -4,13 +4,10 @@ import {
   DEFAULT_VISIBLE_COLUMNS,
   type SftpColumn,
 } from "../../../features/sftp/lib/entries/sftpEntries";
-import type { SftpTypeFilter } from "../../../features/sftp/lib/entries/sftpFileFilters";
+import type { SftpSort, SftpTypeFilter } from "../../../features/sftp/lib/entries/sftpFileFilters";
 import type { BatchProgressState } from "../../../features/transfers/lib/sftpBatchProgress";
 
 type RightPanelView = "sftp" | "metrics";
-
-// 列类型移到 lib/sftpEntries（issue #34：owner/group 属主/属组列，默认关）。
-type SftpSortColumn = "name" | "size" | "modified";
 
 /** 单栏文件树实例 API（SftpWorkspacePanel 经回调回填）。 */
 export interface SftpTreePaneApi {
@@ -54,7 +51,7 @@ export function useSftpState(options: { initialPaneOpen: boolean }) {
   const sftpColumnWidths = reactive<Record<SftpColumn, number>>({ ...DEFAULT_COLUMN_WIDTHS });
   /** 名称列宽度（px）；null = 未拖过，弹性填充剩余空间。 */
   const sftpNameWidth = ref<number | null>(null);
-  const sort = ref<{ column: SftpSortColumn; direction: "asc" | "desc" }>({ column: "name", direction: "asc" });
+  const sort = ref<SftpSort>({ column: "name", direction: "asc" });
 
   const sftpSearch = ref("");
   const sftpTypeFilter = ref<SftpTypeFilter>("all");

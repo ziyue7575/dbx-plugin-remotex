@@ -6,8 +6,10 @@
 // 虚拟列表布局；目录行同时是宿主文件拖放目标（高亮 + 悬停 1s 懒展开）。
 // 虚拟滚动/详情卡/文件拖放分别下沉到 useTreeVirtualScroll / useTreeDetailsCard /
 // useTreeFileDrop，单行 DOM 与行内样式在 SftpTreeRow.vue。
+import { ArrowDown, ArrowUp, ArrowUpDown } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
-import type { SftpSanitizedEntry } from "../lib/entries/sftpEntries";
+import type { SftpSort, SftpSortColumn } from "../lib/entries/sftpFileFilters";
+import { isSftpDirectoryLike, type SftpSanitizedEntry } from "../lib/entries/sftpEntries";
 import type { SftpFileTreeNode, SftpTreeRow as TreeRow } from "../lib/tree/sftpFileTree";
 import type { SftpDetailInfo } from "../lib/actions/sftpDetails";
 import SftpTreeRow from "./SftpTreeRow.vue";
@@ -20,6 +22,7 @@ const props = withDefaults(
   defineProps<{
     rows: TreeRow[];
     mode?: "tree" | "navigation" | "listing";
+    sort?: SftpSort;
     selectedUris: Set<string>;
     selectedPath: string;
     currentPath: string;
@@ -47,6 +50,7 @@ const props = withDefaults(
 );
 
 const emit = defineEmits<{
+  (event: "sort", column: SftpSortColumn): void;
   (event: "toggle", node: SftpFileTreeNode): void;
   (event: "select", entry: SftpSanitizedEntry, sourceEvent: MouseEvent | KeyboardEvent): void;
   (event: "open", node: SftpFileTreeNode): void;
@@ -57,6 +61,13 @@ const emit = defineEmits<{
   (event: "drop-on", node: SftpFileTreeNode, dragEvent: DragEvent): void;
   (event: "drop-target-change", path: string): void;
 }>();
+
+const sortableColumns = ["name", "modified", "size"] as const;
+
+function listingSortIcon(column: SftpSortColumn) {
+  if (props.sort?.column !== column) return ArrowUpDown;
+  return props.sort.direction === "asc" ? ArrowUp : ArrowDown;
+}
 
 function displayName(node: SftpFileTreeNode): string {
   return props.mode === "navigation" && node.path === "/" ? props.t("sftpSide.root") : node.name;
@@ -226,7 +237,7 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
       emit("select", node.entry, event);
       return;
     }
-    if (node.kind === "directory") {
+    if (isSftpDirectoryLike(node.entry)) {
       emit("toggle", node);
       return;
     }
@@ -252,7 +263,7 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
     return;
   }
   if (props.mode !== "listing" && event.key === "ArrowLeft") {
-    if (node.kind === "directory" && node.expanded) {
+    if (isSftpDirectoryLike(node.entry) && node.expanded) {
       event.preventDefault();
       emit("toggle", node);
       return;
@@ -265,7 +276,7 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
     return;
   }
   if (props.mode !== "listing" && event.key === "ArrowRight") {
-    if (node.kind === "directory" && !node.expanded) {
+    if (isSftpDirectoryLike(node.entry) && !node.expanded) {
       event.preventDefault();
       emit("toggle", node);
       return;
@@ -282,10 +293,25 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
   <div
     ref="scrollEl"
     class="sftp-tree-pane"
+    :class="{ 'sftp-tree-pane--listing': mode === 'listing' }"
     :lang="locale || undefined"
     @dragover="mode !== 'navigation' && onTreeDragOver($event)"
     @scroll.passive="onScroll"
   >
+    <div v-if="mode === 'listing'" class="sftp-list-heading">
+      <button
+        v-for="column in sortableColumns"
+        :key="column"
+        type="button"
+        :aria-pressed="sort?.column === column"
+        :title="t(column)"
+        @click="emit('sort', column)"
+      >
+        <span>{{ t(column) }}</span>
+        <component :is="listingSortIcon(column)" aria-hidden="true" />
+      </button>
+      <span>{{ t("permissions") }}</span>
+    </div>
     <div class="sftp-tree-list" :role="mode === 'listing' ? 'listbox' : 'tree'" :aria-multiselectable="mode === 'listing' ? true : undefined" :aria-label="t(mode === 'listing' ? 'name' : 'sftpSide.tree')">
       <div
         v-if="virtualize && virtualWindow.padTop"
@@ -298,6 +324,7 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
         :key="row.node.entry.uri"
         :row="row"
         :mode="mode"
+        :locale="locale"
         :tab-index="tabIndexFor(row.node, row.index)"
         :name="displayName(row.node)"
         :caret-label="caretName(row.node)"
@@ -377,6 +404,55 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
 .sftp-tree-list {
   min-width: 0;
 }
+
+.sftp-tree-pane--listing {
+  --sftp-list-columns: minmax(106px, 1fr) minmax(136px, .85fr) minmax(64px, .4fr) minmax(83px, .5fr);
+  --sftp-list-min-width: 425px;
+  overflow-x: auto;
+  scroll-padding-block-start: 32px;
+}
+
+.sftp-tree-pane--listing .sftp-tree-list,
+.sftp-list-heading {
+  min-width: var(--sftp-list-min-width);
+}
+
+.sftp-list-heading {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: grid;
+  flex: 0 0 32px;
+  grid-template-columns: var(--sftp-list-columns);
+  align-items: center;
+  gap: 6px;
+  padding-inline: 8px;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.sftp-list-heading > button {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 4px 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sftp-list-heading > button:hover { color: var(--foreground); }
+.sftp-list-heading > button[aria-pressed="true"] { color: var(--primary); }
+.sftp-list-heading > button:focus-visible { outline: 1px solid var(--primary); }
+.sftp-list-heading > button > svg { width: 12px; height: 12px; flex: none; }
 
 /* 详情卡 Teleport 到 body：fixed 定位 + 不拦截指针，关闭由悬停/焦点/滚动驱动。
    卡片 vnode 在本组件渲染函数里创建，父级 scoped CSS 仍能命中 Teleport 内部。 */

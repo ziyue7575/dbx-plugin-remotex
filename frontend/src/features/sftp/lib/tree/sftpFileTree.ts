@@ -1,8 +1,8 @@
 // SFTP 单栏文件树模型（文件夹 + 文件同树）：懒加载节点的纯函数状态机，
 // 不依赖 Vue，便于 App.vue 用 reactive 根节点驱动渲染。目录/文件排序、
 // 隐藏项过滤、刷新时保留展开状态与过滤/扁平化都在这里完成。
-import type { SftpEntryKind, SftpSanitizedEntry } from "../entries/sftpEntries";
-import { isHiddenEntry, sftpEntryRank } from "../entries/sftpFileFilters";
+import { isSftpDirectoryLike, type SftpEntryKind, type SftpSanitizedEntry } from "../entries/sftpEntries";
+import { compareSftpEntries, isHiddenEntry, type SftpSort } from "../entries/sftpFileFilters";
 
 export interface SftpFileTreeNode {
   path: string;
@@ -87,13 +87,6 @@ function createNode(entry: SftpSanitizedEntry): SftpFileTreeNode {
   };
 }
 
-function compareNodes(left: SftpFileTreeNode, right: SftpFileTreeNode): number {
-  // 分组：可见文件夹 → 隐藏文件夹 → 可见文件 → 隐藏文件；组内按名称排序。
-  const rankDiff = sftpEntryRank(left) - sftpEntryRank(right);
-  if (rankDiff !== 0) return rankDiff;
-  return left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: "base" });
-}
-
 /**
  * sftp/list 结果 → 子节点：文件夹和文件都进树；默认过滤隐藏项；显示顺序为
  * 可见文件夹 → 隐藏文件夹 → 可见文件 → 隐藏文件（sftpEntryRank），组内按
@@ -102,11 +95,12 @@ function compareNodes(left: SftpFileTreeNode, right: SftpFileTreeNode): number {
 export function buildFileTreeChildren(
   entries: readonly SftpSanitizedEntry[],
   showHidden = false,
+  sort: SftpSort = { column: "name", direction: "asc" },
 ): SftpFileTreeNode[] {
   return entries
     .filter((entry) => showHidden || !isHiddenEntry(entry.name))
-    .map(createNode)
-    .sort(compareNodes);
+    .sort((left, right) => compareSftpEntries(left, right, sort))
+    .map(createNode);
 }
 
 /**
@@ -128,7 +122,7 @@ export function applyFileTreeChildren(
     const old = previous.get(child.path);
     // 只有真正加载完成的旧目录才保留展开态与子树；stale 后重拉时宁可
     // 收起分支，避免出现 expanded=true 但 children 为空的假展开节点。
-    if (old && old.kind === "directory" && child.kind === "directory" && old.loaded) {
+    if (old && isSftpDirectoryLike(old.entry) && isSftpDirectoryLike(child.entry) && old.loaded) {
       child.expanded = old.expanded;
       child.loaded = true;
       child.children = old.children;
@@ -156,7 +150,7 @@ export function markFileTreeStale(root: SftpFileTreeNode): void {
  * 比「重列全部已加载节点」少一轮网络请求，是本场景更便宜的等价修复。
  */
 export function markCollapsedTreeNodesStale(root: SftpFileTreeNode): void {
-  if (root.kind === "directory" && root.loaded && !root.expanded) root.loaded = false;
+  if (isSftpDirectoryLike(root.entry) && root.loaded && !root.expanded) root.loaded = false;
   for (const child of root.children) markCollapsedTreeNodesStale(child);
 }
 
@@ -203,11 +197,11 @@ export function isSftpTreeRequestCurrent(
   return findFileTreeNode(current.root, request.node.path) === request.node;
 }
 
-function typeMatches(kind: SftpEntryKind, type: SftpTreeFilter["type"]): boolean {
+function typeMatches(entry: SftpSanitizedEntry, type: SftpTreeFilter["type"]): boolean {
   if (!type || type === "all") return true;
-  if (type === "directory") return kind === "directory";
+  if (type === "directory") return isSftpDirectoryLike(entry);
   // 与现有列表过滤一致：Files 只含常规文件。
-  return kind === "file";
+  return entry.kind === "file";
 }
 
 function nameMatches(node: SftpFileTreeNode, query: string): boolean {
@@ -224,7 +218,7 @@ function hasMatchingDescendant(
   if (cached !== undefined) return cached;
   const result = node.children.some(
     (child) =>
-      (typeMatches(child.kind, type) && nameMatches(child, query)) ||
+      (typeMatches(child.entry, type) && nameMatches(child, query)) ||
       hasMatchingDescendant(child, query, type, cache),
   );
   cache.set(node, result);
@@ -251,8 +245,8 @@ export function flattenVisibleTreeRows(
   const descendantMatches = new Map<SftpFileTreeNode, boolean>();
 
   function isRowVisible(node: SftpFileTreeNode): boolean {
-    const selfMatches = typeMatches(node.kind, type) && nameMatches(node, query);
-    if (node.kind !== "directory") return selfMatches;
+    const selfMatches = typeMatches(node.entry, type) && nameMatches(node, query);
+    if (!isSftpDirectoryLike(node.entry)) return selfMatches;
     if (selfMatches) return true;
     if (query && nameMatches(node, query)) return true;
     return hasMatchingDescendant(node, query, type, descendantMatches);
@@ -261,7 +255,7 @@ export function flattenVisibleTreeRows(
   function walk(node: SftpFileTreeNode, depth: number): void {
     if (!isRowVisible(node)) return;
     rows.push({ node, depth });
-    if (node.kind !== "directory" || !node.expanded) return;
+    if (!isSftpDirectoryLike(node.entry) || !node.expanded) return;
     for (const child of node.children) walk(child, depth + 1);
   }
 

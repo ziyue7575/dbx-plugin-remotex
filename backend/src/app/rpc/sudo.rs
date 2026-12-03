@@ -13,9 +13,16 @@ impl Plugin {
             "sudo/stat" => {
                 let session_id = required_string(&params, "sessionId")?;
                 let path = required_string(&params, "path")?;
+                let follow_links = params
+                    .get("followLinks")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
                 self.runtime
-                    .block_on(crate::features::security::sudo::fs::stat(
-                        &self.ssh, session_id, path,
+                    .block_on(crate::features::security::sudo::fs::stat_with_follow(
+                        &self.ssh,
+                        session_id,
+                        path,
+                        follow_links,
                     ))
             }
 

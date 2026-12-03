@@ -84,12 +84,30 @@ pub(super) fn parse_bsd_stat_line(line: &str) -> Option<StatInfo> {
 /// Returns file metadata via sudo `stat`, trying GNU `stat -c` first and
 /// falling back to `stat -f` on BSD-flavoured systems (tiny-rdm StatSudo).
 pub async fn stat(runtime: &SshRuntime, session_id: &str, path: &str) -> Result<Value, String> {
+    stat_with_follow(runtime, session_id, path, false).await
+}
+
+pub async fn stat_with_follow(
+    runtime: &SshRuntime,
+    session_id: &str,
+    path: &str,
+    follow_links: bool,
+) -> Result<Value, String> {
     let path = normalize_remote_path(path)?;
-    let gnu = format!("stat -c '{}' -- {}", GNU_STAT_FORMAT, shell_quote(&path));
+    let follow_flag = if follow_links { " -L" } else { "" };
+    let gnu = format!(
+        "stat{follow_flag} -c '{}' -- {}",
+        GNU_STAT_FORMAT,
+        shell_quote(&path)
+    );
     let parsed = match sudo_exec(runtime, session_id, &gnu, TIMEOUT_QUICK_SECS).await {
         Ok(output) => parse_gnu_stat_line(&output),
         Err(gnu_error) => {
-            let bsd = format!("stat -f '{}' -- {}", BSD_STAT_FORMAT, shell_quote(&path));
+            let bsd = format!(
+                "stat{follow_flag} -f '{}' -- {}",
+                BSD_STAT_FORMAT,
+                shell_quote(&path)
+            );
             match sudo_exec(runtime, session_id, &bsd, TIMEOUT_QUICK_SECS).await {
                 Ok(output) => Some(parse_bsd_stat_line(&output).ok_or(gnu_error)?),
                 Err(_) => return Err(gnu_error),
@@ -320,11 +338,13 @@ pub(super) fn parse_ls_output(directory: &str, ls_output: &str) -> Vec<SftpEntry
 /// so a plain `ls -la` retry covers classic-date output (mtime omitted).
 pub async fn list_dir(runtime: &SshRuntime, session_id: &str, path: &str) -> Result<Value, String> {
     let path = normalize_remote_path(path)?;
-    let gnu = format!("ls -la --time-style=+%s -- {}", shell_quote(&path));
+    // 末尾斜杠要求 ls 按目录列出，避免对目录链接只返回链接本身。
+    let directory = shell_quote(&format!("{}/", path.trim_end_matches('/')));
+    let gnu = format!("ls -la --time-style=+%s -- {directory}");
     let output = match sudo_exec(runtime, session_id, &gnu, TIMEOUT_LIST_SECS).await {
         Ok(output) => output,
         Err(gnu_error) => {
-            let fallback = format!("ls -la -- {}", shell_quote(&path));
+            let fallback = format!("ls -la -- {directory}");
             sudo_exec(runtime, session_id, &fallback, TIMEOUT_LIST_SECS)
                 .await
                 .map_err(|_| gnu_error)?

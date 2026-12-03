@@ -1,10 +1,7 @@
 import type { SftpEntryKind, SftpColumn } from "../../lib/entries/sftpEntries";
 import { COLUMN_MIN_WIDTHS, COLUMN_WIDTH_MAX, NAME_COLUMN_MAX, NAME_COLUMN_MIN } from "../../lib/entries/sftpEntries";
-import type { SftpTypeFilter } from "../../lib/entries/sftpFileFilters";
-
-type SftpSortColumn = "name" | "size" | "modified";
 import { computed, onBeforeUnmount, ref, watch, type Ref } from "vue";
-import { filterSftpEntries, sftpEntryRank } from "../../lib/entries/sftpFileFilters";
+import { compareSftpEntries, filterSftpEntries, type SftpSort, type SftpSortColumn, type SftpTypeFilter } from "../../lib/entries/sftpFileFilters";
 import { computeWindow } from "../../lib/tree/virtualWindow";
 import { ArrowDown, ArrowUp, ArrowUpDown } from "@lucide/vue";
 
@@ -16,7 +13,7 @@ type ListingEntry = { uri: string; name: string; kind: SftpEntryKind; size?: num
  * persistState）、虚拟滚动窗口（30px 行高 + overscan）。 */
 export function useSftpListLayout(options: {
   entries: Ref<ListingEntry[]>;
-  sort: Ref<{ column: SftpSortColumn; direction: "asc" | "desc" }>;
+  sort: Ref<SftpSort>;
   visibleColumns: Ref<SftpColumn[]>;
   sftpColumnWidths: Record<SftpColumn, number>;
   sftpNameWidth: Ref<number | null>;
@@ -31,20 +28,9 @@ export function useSftpListLayout(options: {
   let sftpResizing: { column: SftpColumn | "name"; startX: number; startWidth: number } | null = null;
   const { entries, sort, visibleColumns, sftpColumnWidths, sftpNameWidth, sftpSearch, sftpTypeFilter, sftpShowHidden, session, sudoMode, loadDirectory, persistState } = options;
 
-const sortedEntries = computed(() => {
-  const direction = sort.value.direction === "asc" ? 1 : -1;
-  return [...entries.value].sort((left, right) => {
-    // 分组恒为「可见文件夹 → 隐藏文件夹 → 可见文件 → 隐藏文件」，不随排序
-    // 方向翻转；组内才按所选列（名称/大小/时间）升降序。
-    const rankDiff = sftpEntryRank(left) - sftpEntryRank(right);
-    if (rankDiff !== 0) return rankDiff;
-    let result = 0;
-    if (sort.value.column === "size") result = (left.size ?? -1) - (right.size ?? -1);
-    else if (sort.value.column === "modified") result = (left.modifiedAt ?? 0) - (right.modifiedAt ?? 0);
-    else result = left.name.localeCompare(right.name, undefined, { numeric: true, sensitivity: "base" });
-    return result * direction;
-  });
-});
+const sortedEntries = computed(() =>
+  [...entries.value].sort((left, right) => compareSftpEntries(left, right, sort.value)),
+);
 const sftpGridStyle = computed(() => {
   // 名称列：未拖过 = 弹性填充剩余空间；拖动后锁定为固定宽度。
   const nameTrack = sftpNameWidth.value != null ? `${sftpNameWidth.value}px` : `minmax(${NAME_COLUMN_MIN}px, 1fr)`;

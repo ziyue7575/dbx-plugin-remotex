@@ -23,7 +23,7 @@ export function installWorkbenchTerminal(deps: Deps) {
   directoryTrackingSupported, followDirectory, handleSearchResults, isRdpConnection, isRdpMode, noticeSftpErrorKey,
   panelSurface, persistDirectoryFollowPref, session, sessionMenuOpen, sessionMenuShellOpen, sessionMenuShellPickOpen,
   sftpError, sftpErrorOpen, sftpPaneOpen, sftpSearch, sftpShowHidden, sftpTreePane,
-  sftpTypeFilter, showError, showNotice, sudoMode, termSelectCopy, terminal,
+  sftpTypeFilter, showError, showNotice, sort, sudoMode, termSelectCopy, terminal,
   terminalAppearance, terminalBehavior, terminalCopyCache, terminalCwd, terminalDiag, terminalDragActive,
   terminalFontOverride, terminalFontSize, terminalHost, terminalState, visibleColumns,
   } = deps;
@@ -219,7 +219,7 @@ export function installWorkbenchTerminal(deps: Deps) {
     showNotice, showError,
     session,
     sftpError, sftpErrorOpen, sftpErrorKey,
-    terminalCwd, sftpPaneOpen, visibleColumns, directoryTrackingSupported,
+    terminalCwd, sftpPaneOpen, visibleColumns, sort, directoryTrackingSupported,
     directoryParser: { reset: () => late.directoryParser.reset() },
     sftpTreePane,
     deleteTarget,

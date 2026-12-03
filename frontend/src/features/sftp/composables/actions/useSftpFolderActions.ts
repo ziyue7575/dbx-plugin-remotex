@@ -1,6 +1,6 @@
 import { type Ref } from "vue";
 import { findFileTreeNode, applyFileTreeChildren, markCollapsedTreeNodesStale, type SftpFileTreeNode } from "../../lib/tree/sftpFileTree";
-import type { SftpSanitizedEntry } from "../../lib/entries/sftpEntries";
+import { isSftpDirectoryLike, type SftpSanitizedEntry } from "../../lib/entries/sftpEntries";
 import { normalizeRemotePath, pathFromUri } from "../../lib/paths/sftpRemotePaths";
 
 type FolderMenuEntry = { uri: string };
@@ -79,7 +79,7 @@ export function useSftpFolderActions(options: {
       return;
     }
     const node = findFileTreeNode(sftpTreeRoot.value, path);
-    if (!node || node.kind !== "directory") {
+    if (!node || !isSftpDirectoryLike(node.entry)) {
       await revealSftpPath(path, { quiet: true });
       return;
     }
@@ -105,7 +105,7 @@ export function useSftpFolderActions(options: {
       await loadDirectory();
     } else {
       const node = findFileTreeNode(sftpTreeRoot.value, target);
-      if (node && node.kind === "directory") {
+      if (node && isSftpDirectoryLike(node.entry)) {
         const wasExpanded = node.expanded;
         node.loading = true;
         try {
