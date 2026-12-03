@@ -30,7 +30,7 @@ const {
   closeDockerPane, closePane, closePaneTab, closeRightPanel, closeTerminalSplit, commitTreeRename,
   confirmBatchBarSave, confirmBookmarkSave, connected, connectionId, copySelectedEntries,
   copySelectedPaths, copyTerminalSelection, copyTextToClipboard, createPaneTab, ctxSearchEngines,
-  currentPath, deleteTarget, dismissBatchResult, dividerResizeHint, dockerPaneBasis,
+  currentPath, pathBarDraft, deleteTarget, dismissBatchResult, dividerResizeHint, dockerPaneBasis,
   dockerPaneOpen, dockerSplitRatio, downloadEntry,
   editorPaneRef, editorSplitRatio, editorTabs, ensureExternalEditors, extractEntry,
   fileMenu, filteredBatchQuickCommands, focusSftpPaneOnPointerDown, folderMenuAction,
@@ -291,6 +291,7 @@ function dockerTerminalStateEvents(
       <WorkbenchSidePanel
         :ref="bindSidePanel"
         v-model:currentPath="currentPath"
+        v-model:pathBarDraft="pathBarDraft"
         v-model:pathBarEditing="pathBarEditing"
         v-model:bookmarkLabelDraft="bookmarkLabelDraft"
         v-model:bookmarksOpen="bookmarksOpen"

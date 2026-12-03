@@ -193,8 +193,7 @@ function goToPath(path: string) {
 // 框聚焦后 Enter 进入编辑态，输入行为与原先完全一致（复用 submitPathInput）。
 const pathBarEditing = ref(false);
 const pathBarInputEl = ref<HTMLInputElement | null>(null);
-// 进入编辑瞬间的路径快照：Esc 是显式取消手势，把草稿还原成编辑前的显示值
-// （失焦仍保留草稿，与输入框既有语义一致——只有 Esc 回滚）。
+// 路径草稿独立于已加载目录，成功响应才会更新工具栏动作的目标。
 const pathBarDraft = ref("");
 const pathCrumbs = computed(() => splitRemotePathSegments(currentPath.value));
 
@@ -206,7 +205,7 @@ function beginPathBarEdit() {
 }
 
 function cancelPathBarEdit() {
-  currentPath.value = pathBarDraft.value;
+  pathBarDraft.value = currentPath.value;
   pathBarEditing.value = false;
 }
 
@@ -214,8 +213,7 @@ function cancelPathBarEdit() {
 // 及基础归一，下游 joinRemote/exists 拼接与路径历史不再携带未规范路径。
 function submitPathInput() {
   if (!connected.value) return;
-  const target = resolveRemotePath(currentPath.value, sftpHomePath.value || undefined);
-  currentPath.value = target;
+  const target = resolveRemotePath(pathBarDraft.value, sftpHomePath.value || undefined);
   pathBarEditing.value = false;
   void loadDirectory(target);
 }

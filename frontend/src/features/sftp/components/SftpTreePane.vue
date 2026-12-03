@@ -19,6 +19,7 @@ import { sampleHostPointer, type HostPointerSample } from "../../../shared/lib/h
 const props = withDefaults(
   defineProps<{
     rows: TreeRow[];
+    mode?: "tree" | "navigation" | "listing";
     selectedUris: Set<string>;
     selectedPath: string;
     currentPath: string;
@@ -42,7 +43,7 @@ const props = withDefaults(
      *  （否则靠近末尾的目录会被 max scroll 钳在视口中部）。 */
     followPadding?: boolean;
   }>(),
-  { virtualize: true, externalDragActive: false, followPadding: false },
+  { mode: "tree", virtualize: true, externalDragActive: false, followPadding: false },
 );
 
 const emit = defineEmits<{
@@ -58,8 +59,7 @@ const emit = defineEmits<{
 }>();
 
 function displayName(node: SftpFileTreeNode): string {
-  // 根节点在树里就显示为 "/"（与路径栏一致），不再用「根目录」占位词。
-  return node.name === "/" ? "/" : node.name;
+  return props.mode === "navigation" && node.path === "/" ? props.t("sftpSide.root") : node.name;
 }
 
 const {
@@ -109,6 +109,10 @@ const { dragOverUri, onTreeDragOver, onRowDragOver, onRowDragLeave, onRowDrop, m
     dropOn: (node, dragEvent) => emit("drop-on", node, dragEvent),
     dropTargetChange: (path) => emit("drop-target-change", path),
   },
+});
+
+watch(() => props.currentPath, () => {
+  if (props.mode === "listing" && scrollEl.value) scrollEl.value.scrollTop = 0;
 });
 
 const resolvedEmptyText = computed(() => props.emptyText || props.t("emptyFolder"));
@@ -218,6 +222,10 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
   }
   if (event.key === " ") {
     event.preventDefault();
+    if (props.mode === "listing") {
+      emit("select", node.entry, event);
+      return;
+    }
     if (node.kind === "directory") {
       emit("toggle", node);
       return;
@@ -243,7 +251,7 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
     emit("row-keydown", node, event);
     return;
   }
-  if (event.key === "ArrowLeft") {
+  if (props.mode !== "listing" && event.key === "ArrowLeft") {
     if (node.kind === "directory" && node.expanded) {
       event.preventDefault();
       emit("toggle", node);
@@ -256,7 +264,7 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
     emit("row-keydown", node, event);
     return;
   }
-  if (event.key === "ArrowRight") {
+  if (props.mode !== "listing" && event.key === "ArrowRight") {
     if (node.kind === "directory" && !node.expanded) {
       event.preventDefault();
       emit("toggle", node);
@@ -275,10 +283,10 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
     ref="scrollEl"
     class="sftp-tree-pane"
     :lang="locale || undefined"
-    @dragover="onTreeDragOver"
+    @dragover="mode !== 'navigation' && onTreeDragOver($event)"
     @scroll.passive="onScroll"
   >
-    <div class="sftp-tree-list" role="tree" :aria-label="t('sftpSide.tree')">
+    <div class="sftp-tree-list" :role="mode === 'listing' ? 'listbox' : 'tree'" :aria-multiselectable="mode === 'listing' ? true : undefined" :aria-label="t(mode === 'listing' ? 'name' : 'sftpSide.tree')">
       <div
         v-if="virtualize && virtualWindow.padTop"
         class="sftp-tree-spacer"
@@ -289,6 +297,7 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
         v-for="row in renderedRows"
         :key="row.node.entry.uri"
         :row="row"
+        :mode="mode"
         :tab-index="tabIndexFor(row.node, row.index)"
         :name="displayName(row.node)"
         :caret-label="caretName(row.node)"

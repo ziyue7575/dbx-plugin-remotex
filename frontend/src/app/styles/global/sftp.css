@@ -8,7 +8,7 @@
 .metrics-side-body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 10px 12px; }
 .sftp-pane.drag-active { background: color-mix(in srgb, var(--primary) 4%, var(--background)); }
 
-/* SFTP 面板主体：单栏文件树（旧侧栏已移除），树组件自带滚动/虚拟窗口。 */
+/* SFTP 面板主体：目录树和当前目录列表分别滚动，复用树组件的虚拟窗口。 */
 .sftp-body { display: flex; min-height: 0; flex: 1; }
 .sftp-main { position: relative; display: flex; width: 100%; min-width: 0; min-height: 0; flex: 1; flex-direction: column; }
 

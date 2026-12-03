@@ -129,10 +129,10 @@ export function useTreeFileDrop(options: {
     // 先按命中元素，再按渲染行几何兜底（两者都用同一份 iframe 坐标）。
     if (typeof document.elementFromPoint === "function") {
       const element = document.elementFromPoint(point.x, point.y) as HTMLElement | null;
-      const rowEl = element?.closest<HTMLElement>(".sftp-tree-row");
+      const rowEl = element?.closest<HTMLElement>("[data-sftp-drop-row]");
       if (rowEl) return targetFromRow(rowEl);
     }
-    for (const rowEl of document.querySelectorAll<HTMLElement>(".sftp-tree-row")) {
+    for (const rowEl of document.querySelectorAll<HTMLElement>("[data-sftp-drop-row]")) {
       const rect = rowEl.getBoundingClientRect();
       if (point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) continue;
       return targetFromRow(rowEl);
@@ -296,7 +296,7 @@ export function useTreeFileDrop(options: {
     hoverPollTimer = setInterval(() => {
       if (hostPositioned || hostOffset || !externalDragActive()) return;
       const rowEl = document.querySelector<HTMLElement>(".sftp-tree-row:hover");
-      if (!rowEl) return;
+      if (!rowEl?.hasAttribute("data-sftp-drop-row")) return;
       const index = Number(rowEl.dataset.treeIndex);
       const target = rows()[index];
       if (!target || target.node.kind !== "directory") return;

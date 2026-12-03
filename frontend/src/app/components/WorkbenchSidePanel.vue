@@ -26,6 +26,7 @@ import type { CustomEditor, KnownEditor } from "../../features/sftp/lib/editor/e
 
 type SftpModelKey =
   | "currentPath"
+  | "pathBarDraft"
   | "pathBarEditing"
   | "bookmarkLabelDraft"
   | "bookmarksOpen"
@@ -135,6 +136,7 @@ const emit = defineEmits<{
 }>();
 
 const currentPath = defineModel<string>("currentPath", { required: true });
+const pathBarDraft = defineModel<string>("pathBarDraft", { required: true });
 const pathBarEditing = defineModel<boolean>("pathBarEditing", { required: true });
 const bookmarkLabelDraft = defineModel<string>("bookmarkLabelDraft", { required: true });
 const bookmarksOpen = defineModel<boolean>("bookmarksOpen", { required: true });
@@ -170,7 +172,8 @@ defineExpose({ sftpPane });
     <SftpWorkspacePanel
       v-if="shell.rightPanelView === 'sftp'"
       v-bind="sftp"
-      v-model:currentPath="currentPath"
+      :current-path="currentPath"
+      v-model:pathBarDraft="pathBarDraft"
       v-model:pathBarEditing="pathBarEditing"
       v-model:bookmarkLabelDraft="bookmarkLabelDraft"
       v-model:bookmarksOpen="bookmarksOpen"

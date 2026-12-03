@@ -26,3 +26,11 @@ __pycache__/
 .mimosa/
 gui-test-screenshots/
 .worktrees
+/.idea/inspectionProfiles/Project_Default.xml
+/.idea/.gitignore
+/.idea/dbx-plugin-remotex.iml
+/.idea/encodings.xml
+/.idea/GitLink.xml
+/.idea/misc.xml
+/.idea/modules.xml
+/.idea/vcs.xml

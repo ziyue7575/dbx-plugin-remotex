@@ -43,7 +43,7 @@ const SFTP_KEYS = [
   "sftpErrorKey", "sftpErrorOpen", "sftpErrorRetry", "sftpFiltersActive", "sftpHomePath",
   "sftpListingLoaded", "sftpNameEncodingState", "sftpNameWidth", "sftpPane", "sftpPaneDefaultOpen",
   "sftpPaneOpen", "sftpSearch", "sftpSearchDraft", "sftpShowHidden", "sftpSoftError",
-  "sftpTreeEntries", "sftpTreePane", "sftpTreeRoot", "sftpTreeRows", "sftpTreeTotalRows",
+  "sftpTreeEntries", "sftpTreePane", "sftpTreeRoot", "sftpTreeRows", "sftpTreeTotalRows", "currentDirectoryRows",
   "sftpTypeFilter", "sftpViewActive", "sftpViewVisible", "showError", "sort",
   "submitPathInput", "symlinkDialog", "symlinkDraft", "symlinkSubmitting", "symlinkTargetDraft",
   "terminalError", "toggleAttrsPerm", "toggleBookmarksMenu", "toggleTransferPause", "transferBarValue",

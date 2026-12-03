@@ -34,8 +34,6 @@ export function useSftpTreeWorkspace(options: {
   sftpErrorKey: Ref<number>;
   loadedTreeEntries: Ref<Array<{ uri: string }>>;
   sftpTreePane: Ref<{ scrollPathToTop(path: string): Promise<boolean> } | null>;
-  sftpFiltersActive: Ref<boolean>;
-  sftpTypeFilter: Ref<string>;
   sftpPaneOpen: Ref<boolean>;
   isRdpConnection: Ref<boolean>;
   localUiMode: Ref<boolean>;
@@ -50,7 +48,6 @@ export function useSftpTreeWorkspace(options: {
   refreshSftpHomePath: () => Promise<void> | void;
   /** 删除后的磁盘用量刷新（fire-and-forget，不阻塞本地对账）。 */
   refreshDiskUsage: () => Promise<void> | void;
-  clearSftpSearch: () => void;
   openEditorTab: (entry: SftpSanitizedEntry) => void;
   setRenameDraft: (value: string) => void;
   commitRenameEntry: (entry: SftpSanitizedEntry) => void;
@@ -58,10 +55,10 @@ export function useSftpTreeWorkspace(options: {
   const {
     session, sudoMode, entries, currentPath, sftpListingLoaded, sftpShowHidden,
     sftpTreeRoot, selectedUris, selectedPath, lastClickedUri, sftpErrorKey,
-    loadedTreeEntries, sftpTreePane, sftpFiltersActive, sftpTypeFilter,
+    loadedTreeEntries, sftpTreePane,
     sftpPaneOpen, isRdpConnection, localUiMode, isLocalMode, connected,
     followDirectory, activePaneCwd, sftpHomePath, showError,
-    loadDirectory, refreshSftpHomePath, clearSftpSearch, openEditorTab,
+    loadDirectory, refreshSftpHomePath, openEditorTab,
     setRenameDraft, commitRenameEntry,
   } = options;
   let sftpTreeSessionId = "";
@@ -346,17 +343,7 @@ export function useSftpTreeWorkspace(options: {
     if (!treePane) return false;
     if (await treePane.scrollPathToTop(target)) return true;
     await nextTick();
-    if (await treePane.scrollPathToTop(target)) return true;
-    if (sftpFiltersActive.value && findFileTreeNode(sftpTreeRoot.value, target)) {
-      // 目标已在树里、只是被搜索/类型过滤隐藏：清掉过滤再滚一次（同时清
-      // 搜索草稿，避免输入框显示旧关键词并在下次键入时重新过滤）。目标本身
-      // 不在树里（例如未显示隐藏目录）时保留用户过滤条件，不做无意义清空。
-      clearSftpSearch();
-      sftpTypeFilter.value = "all";
-      await nextTick();
-      return await treePane.scrollPathToTop(target);
-    }
-    return false;
+    return await treePane.scrollPathToTop(target);
   }
 
   /** 目录跟随：面板收起时保持旧语义（只同步当前目录数据），面板打开时再揭示树。

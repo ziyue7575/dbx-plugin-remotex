@@ -17,6 +17,7 @@ import type { SftpSanitizedEntry } from "../lib/entries/sftpEntries";
 import type { SftpFileTreeNode } from "../lib/tree/sftpFileTree";
 
 const props = defineProps<{
+  mode?: "tree" | "navigation" | "listing";
   row: { node: SftpFileTreeNode; depth: number; index: number };
   tabIndex: number;
   /** 行的展示名（根节点统一显示为 "/"，由父级决定）。 */
@@ -56,8 +57,12 @@ function onRowClick(event: MouseEvent) {
   const node = props.row.node;
   // 文件与文件夹统一单击选中并高亮；文件夹普通单击同时展开/收起（带修饰
   // 键时只做多选，交给 Ctrl/Cmd 切换与 Shift 范围）。
+  if (props.mode === "navigation") {
+    emit("open", node);
+    return;
+  }
   emit("select", node.entry, event);
-  if (node.kind === "directory" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+  if (props.mode !== "listing" && node.kind === "directory" && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
     emit("toggle", node);
   }
 }
@@ -99,24 +104,26 @@ function onDrop(event: DragEvent) {
       'is-file': row.node.kind !== 'directory',
       'is-drop-target': dragOver,
     }"
-    role="treeitem"
-    :aria-level="row.depth + 1"
-    :aria-expanded="row.node.kind === 'directory' ? (row.node.expanded ? 'true' : 'false') : undefined"
+    :role="mode === 'listing' ? 'option' : 'treeitem'"
+    :aria-level="mode === 'listing' ? undefined : row.depth + 1"
+    :aria-current="mode === 'navigation' && current ? 'location' : undefined"
+    :aria-expanded="mode !== 'listing' && row.node.kind === 'directory' ? (row.node.expanded ? 'true' : 'false') : undefined"
     :aria-selected="selected ? 'true' : 'false'"
     :data-tree-index="row.index"
+    :data-sftp-drop-row="mode !== 'navigation' ? '' : undefined"
     :tabindex="tabIndex"
     :style="{ paddingLeft: `${8 + row.depth * 14}px` }"
     @click="onRowClick($event)"
-    @dblclick="emit('open', row.node)"
+    @dblclick="mode !== 'navigation' && emit('open', row.node)"
     @focus="emit('row-focus', row.node)"
     @keydown="emit('keydown', row.node, $event)"
     @contextmenu="emit('context', row.node, $event)"
-    @dragover="onDragOver"
-    @dragleave="onDragLeave"
-    @drop="onDrop"
+    @dragover="mode !== 'navigation' && onDragOver($event)"
+    @dragleave="mode !== 'navigation' && onDragLeave($event)"
+    @drop="mode !== 'navigation' && onDrop($event)"
   >
     <button
-      v-if="row.node.kind === 'directory'"
+      v-if="mode !== 'listing' && row.node.kind === 'directory'"
       type="button"
       class="sftp-tree-caret"
       :aria-label="caretLabel"
@@ -128,7 +135,7 @@ function onDrop(event: DragEvent) {
       <ChevronDown v-else-if="row.node.expanded" />
       <ChevronRight v-else />
     </button>
-    <span v-else class="sftp-tree-caret-spacer" aria-hidden="true"></span>
+    <span v-else-if="mode !== 'listing'" class="sftp-tree-caret-spacer" aria-hidden="true"></span>
 
     <FolderOpen v-if="row.node.kind === 'directory' && row.node.expanded" class="sftp-tree-dir-icon" />
     <FolderClosed v-else-if="row.node.kind === 'directory'" class="sftp-tree-dir-icon" />
@@ -151,7 +158,9 @@ function onDrop(event: DragEvent) {
       @keydown.escape.stop.prevent="emit('rename-cancel')"
       @blur="emit('rename-commit', row.node)"
     />
-    <span v-else class="sftp-tree-name">{{ name }}</span>
+    <span v-else class="sftp-tree-name" :title="name">
+      {{ name }}<small v-if="mode === 'listing' && row.node.entry.permissions" class="sftp-row-permissions">{{ row.node.entry.permissions }}</small>
+    </span>
     <TriangleAlert
       v-if="row.node.entry.lossy"
       class="sftp-lossy-icon"
@@ -175,6 +184,12 @@ function onDrop(event: DragEvent) {
 </template>
 
 <style scoped>
+.sftp-row-permissions {
+  margin-inline-start: 0.65em;
+  color: var(--muted-foreground);
+  font-family: var(--terminal-font-family);
+}
+
 .sftp-tree-row {
   height: 28px;
   min-height: 28px;
