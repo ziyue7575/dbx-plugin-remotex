@@ -136,3 +136,24 @@ pub(crate) fn current_platform() -> MajorPlatformType {
         MajorPlatformType::UNIX
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{client_build, client_name};
+
+    #[test]
+    fn client_build_encodes_the_package_version() {
+        // RDP 构建号使用主版本、次版本和补丁版本，忽略预发布后缀。
+        let major: u32 = env!("CARGO_PKG_VERSION_MAJOR").parse().unwrap();
+        let minor: u32 = env!("CARGO_PKG_VERSION_MINOR").parse().unwrap();
+        let patch: u32 = env!("CARGO_PKG_VERSION_PATCH").parse().unwrap();
+
+        assert_eq!(client_build(), major * 10_000 + minor * 100 + patch);
+    }
+
+    #[test]
+    fn client_name_falls_back_without_hostname() {
+        // 仅验证不 panic 且非空（环境变量在本机存在与否不定）。
+        assert!(!client_name().is_empty());
+    }
+}
