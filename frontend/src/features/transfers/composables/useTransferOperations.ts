@@ -18,7 +18,7 @@ export function useTransferOperations(options: {
   t: (key: string, values?: Record<string, string | number>) => string;
   session: Ref<{ sessionId?: string } | undefined>;
   currentPath: Ref<string>;
-  resolveUploadDuplicateName: (name: string, targetDir: string) => Promise<{ proceed: boolean; name: string }>;
+  resolveUploadDuplicateName: (name: string, targetDir: string, options?: { sessionId?: string }) => Promise<{ proceed: boolean; name: string }>;
   joinRemote: (parent: string, name: string) => string;
   writeU64: (bytes: Uint8Array, offset: number, value: number) => void;
   showError: (cause: unknown, target?: "terminal" | "sftp") => void;
@@ -46,8 +46,9 @@ export function useTransferOperations(options: {
   /** 单文件上传入口。返回 boolean 供批次调用方区分成功与放弃：true=已交付
    * sidecar（后台推送中也算），false=重复目标弹窗里放弃跳过（无会话同理）——
    * 抛错仍是失败。成功提示的计数只该包含 true 的那份。 */
-  async function uploadSource(name: string, size: number, readChunk: (offset: number, length: number) => Promise<Uint8Array>, resume?: { taskId: string; remotePath: string }, targetDir?: string, options?: { duplicatePreCheckedAbsent?: boolean; batchId?: string; displayName?: string; displayFolder?: boolean }): Promise<boolean> {
-    if (!session.value) return false;
+  async function uploadSource(name: string, size: number, readChunk: (offset: number, length: number) => Promise<Uint8Array>, resume?: { taskId: string; remotePath: string }, targetDir?: string, options?: { duplicatePreCheckedAbsent?: boolean; batchId?: string; displayName?: string; displayFolder?: boolean; sessionId?: string }): Promise<boolean> {
+    const sessionId = options?.sessionId ?? session.value?.sessionId;
+    if (!sessionId) return false;
     // resume 携带原 taskId/remotePath：后端校验 spool meta 后从已传前缀续接。
     // targetDir 仅新上传生效（终端拖入的自定义目标目录）；缺省仍是 SFTP 当前目录。
     const dir = targetDir ?? currentPath.value;
@@ -57,24 +58,24 @@ export function useTransferOperations(options: {
     // sftp/exists（千文件目录少一半往返）。
     let uploadName = name;
     if (!resume && !options?.duplicatePreCheckedAbsent) {
-      const resolved = await resolveUploadDuplicateName(name, dir);
+      const resolved = await resolveUploadDuplicateName(name, dir, options?.sessionId ? { sessionId } : undefined);
       if (!resolved.proceed) return false;
       uploadName = resolved.name;
     }
     // UploadSudo：车道在任务启动当刻定死，start 与 finish 必须同道（sidecar
     // 按注册表里的 sudo 标记分派提交方式，finish 方法名只是前端契约一致性）。
-    const sudoLane = sudoUpload();
+    const sudoLane = !options?.sessionId && sudoUpload();
     const startMethod = sudoLane ? "sudo/upload/start" : "sftp/upload/start";
     const finishMethod = sudoLane ? "sudo/upload/finish" : "sftp/upload/finish";
     const info = await rpc<{ taskId: string; chunkSize: number; resumeOffset?: number; compression?: string }>(startMethod, resume
-      ? { sessionId: session.value.sessionId, remotePath: resume.remotePath, size, resumeTaskId: resume.taskId }
-      : { sessionId: session.value.sessionId, remotePath: joinRemote(dir, uploadName), size });
+      ? { sessionId, remotePath: resume.remotePath, size, resumeTaskId: resume.taskId }
+      : { sessionId, remotePath: joinRemote(dir, uploadName), size });
     const startOffset = info.resumeOffset ?? 0;
     // 压缩通道标记（M33）：start 响应即带决策结果，任务卡建卡时就点徽标；
     // 后续 progress 事件（恒带 compression）接手维护，回退时以 none 清除。
     // 容器上传的暂存文件名由服务端消毒，展示名保留用户选中的原文件名；
     // 仅影响任务卡文案，远端写入路径仍是 uploadName。
-    transferTasks[info.taskId] = { taskId: info.taskId, sessionId: session.value.sessionId, direction: "upload", fileName: options?.displayName ?? uploadName, displayName: options?.displayName, displayFolder: options?.displayFolder, size, transferred: startOffset, compression: info.compression === "gzip" ? "gzip" : undefined, status: startOffset > 0 ? "running" : "queued", joinedAt: Date.now(), batchId: options?.batchId };
+    transferTasks[info.taskId] = { taskId: info.taskId, sessionId, direction: "upload", fileName: options?.displayName ?? uploadName, displayName: options?.displayName, displayFolder: options?.displayFolder, size, transferred: startOffset, compression: info.compression === "gzip" ? "gzip" : undefined, status: startOffset > 0 ? "running" : "queued", joinedAt: Date.now(), batchId: options?.batchId };
     // spool 窗口：readChunk（宿主桥 base64 读盘）与 sidecar 落盘确认相互
     // 重叠，最多 UPLOAD_SPOOL_WINDOW 片在途；二进制通道保序，sidecar 的
     // 顺序 offset 校验因此不受影响，断点续传前缀语义也不变。

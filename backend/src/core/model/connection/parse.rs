@@ -240,6 +240,10 @@ impl StoredConnection {
                 "keepalive_interval_secs",
             )
             .unwrap_or(30),
+            disable_auto_input: external_config
+                .and_then(|config| config.get("disable_auto_input"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
             terminal_keepalive_secs: clamp_terminal_keepalive(
                 config_u64(external_config, connection, "terminal_keepalive_secs").unwrap_or(0),
             ),

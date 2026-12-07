@@ -16,7 +16,7 @@ const TERMINAL_KEYS = [
   "clearFixRecommendation", "clearTerminal", "clearTerminalSearch", "clipboardDeps", "closeHistoryPanel",
   "closePane", "closeQuickSelect",   "commandHistory", "commandHistoryBackup", "commandHistoryIndex", "commandHistoryLimit", "commandHistoryMeta",
   "commandHistoryTimes", "commandMarker", "commandMarkerDetails", "commandMarkerElapsed", "commandMarkerParser",
-  "commandRunning",   "compiledHighlightRules", "completionActiveIndex", "completionAnchor", "completionController", "completionItems",
+  "completionInputEpoch", "recoverCompletionLine", "commandRunning",   "compiledHighlightRules", "completionActiveIndex", "completionAnchor", "completionController", "completionItems",
   "completionLoading", "completionOpen", "confirmBatchBarSave", "connectCardReconnectNow", "connectLogEntries",
   "copyQuickSelectHit", "copySelectedPaths", "createTerminal", "deleteHighlightRule", "detachActionLinks",
   "detachGutterListeners", "dismissBatchResult", "dismissPromptHintsNow", "dispatchTerminalOutput", "disposeOutputPipeline",

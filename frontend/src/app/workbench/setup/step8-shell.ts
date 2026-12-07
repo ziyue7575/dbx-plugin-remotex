@@ -191,6 +191,7 @@ export function installWorkbenchShell(deps: Deps) {
     connectionLatency,
     connectionLatencyBusy,
     connectionLatencyFailed,
+    connectionTimings,
     connectionAuthMethod,
     refreshConnectionAuthMethod,
     measureLatency,
@@ -467,6 +468,9 @@ export function installWorkbenchShell(deps: Deps) {
   // composables/useWorkbenchModals（各弹层 open ref 与动作回调仍由 App 持有，
   // 监听器注册/注销留守本文件的 onMounted/onBeforeUnmount）。
   const { onDocumentMouseDownCapture, onDocumentClickCapture, trackStableFocus, onDocumentKeydown } = useWorkbenchModals({
+    multiUploadOpen: deps.sftpRelay.multiUploadOpen,
+    relayPrompt: deps.sftpRelay.relayPrompt,
+    closeSendToSession: deps.sftpRelay.closeSendToSession,
     localOpenConfirmOpen,
     telnetDialogOpen,
     serialDialogOpen,
@@ -559,7 +563,7 @@ export function installWorkbenchShell(deps: Deps) {
     batchSaving, batchHistoryIndex, batchHistoryBackup, batchBarSourceId, toggleBatchBar, broadcastBatchBarState, applyRemoteBatchBarState, refreshBatchTargets,
     toggleBatchTargetsPopover, toggleBatchTargetId, pickBatchTargets, pickBatchQuick, browseBatchHistoryUp, browseBatchHistoryDown, batchSessionLabel, sendBatchCommand,
     dismissBatchResult, openBatchBarSave, confirmBatchBarSave, cancelBatchBarSave, openSessionShellPrefs, connectionInfoOpen, connectionLatency, connectionLatencyBusy,
-    connectionLatencyFailed, connectionAuthMethod, refreshConnectionAuthMethod, measureLatency, recordingTarget, recordingActive, recordingsOpen, recordings,
+    connectionLatencyFailed, connectionTimings, connectionAuthMethod, refreshConnectionAuthMethod, measureLatency, recordingTarget, recordingActive, recordingsOpen, recordings,
     recordingsLoading, recordingDeleteTarget, recordingDeleteSubmitting, recordingExportingId, replayState, replayPlaying, replaySpeed, replayPlayheadMs,
     replayExporting, replayHost, recordCountdown, recordingStartedAt, recordingElapsedSec, beginRecordCountdown, cancelRecordCountdown, startRecordingClock,
     stopRecordingClock, startRecordingNow, toggleRecording, loadRecordings, refreshRecordings, toggleRecordings, revealRecording, exportRecordingTranscript, recordingsQuery,

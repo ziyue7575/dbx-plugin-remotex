@@ -121,6 +121,21 @@ describe("receiveZmodemSession", () => {
     };
   }
 
+  it("waits for the pending save after the wire session ends", async () => {
+    const session = stubSession();
+    let completeSave!: () => void;
+    const save = new Promise<void>((resolve) => { completeSave = resolve; });
+    const settled = vi.fn();
+    const done = receiveZmodemSession(session as never, () => save).then(settled);
+    session.emit("offer", {} as never);
+    session.emit("session_end");
+    await Promise.resolve();
+    expect(settled).not.toHaveBeenCalled();
+    completeSave();
+    await done;
+    expect(settled).toHaveBeenCalledOnce();
+  });
+
   it("starts the session: the ZRINIT invite is emitted by start(), not confirm()", async () => {
     // zmodem.js's Receive.start() is what sends the opening ZRINIT; a receive
     // session that is only confirm()ed stays silent and the remote sz times

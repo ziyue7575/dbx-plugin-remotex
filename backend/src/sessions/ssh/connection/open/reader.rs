@@ -9,6 +9,7 @@ use super::*;
 
 use crate::core::time::{unix_now_ms, unix_now_secs};
 
+use super::prompt_evidence::{classify_startup_output, StartupEvidence, EVIDENCE_WINDOW};
 use super::pty::TerminalChannel;
 
 /// Lazily decodes one stdout frame for the text observers. The cell makes the
@@ -39,6 +40,7 @@ pub(super) struct ReadLoop {
     pub(super) directory_marker_id: String,
     pub(super) channel: TerminalChannel,
     pub(super) remote_shell: RemoteShell,
+    pub(super) disable_auto_input: bool,
     pub(super) terminal_rx: mpsc::Receiver<TerminalCommand>,
 }
 
@@ -55,6 +57,7 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
         directory_marker_id,
         mut channel,
         mut remote_shell,
+        disable_auto_input,
         mut terminal_rx,
     } = state;
     tokio::spawn(async move {
@@ -63,6 +66,12 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
         let terminal_channel = format!("ssh/terminal/out/{task_id}");
         let mut directory_filter = DirectoryHandshakeFilter::default();
         let mut directory_tracking_enabled = false;
+        let hook_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut hook_waiting = false;
+        let mut manual_input_seen = false;
+        let mut menu_seen = false;
+        let mut startup_output = Vec::new();
+        let mut startup_output_at = tokio::time::Instant::now();
         // #90：ZMODEM 触发检测（远端 sz 发起的 ZRQINIT）。字节全透传，
         // 检测器只产出事件边沿；事件窗口超时后自动复位（详见
         // zmodem_detect 模块注释）。
@@ -77,6 +86,20 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
         loop {
             tokio::select! {
                 _ = directory_timeout.tick() => {
+                    if hook_waiting {
+                        let now = tokio::time::Instant::now();
+                        if now >= hook_deadline || menu_seen || manual_input_seen {
+                            hook_waiting = false;
+                        } else if now.duration_since(startup_output_at) >= Duration::from_millis(250)
+                            && classify_startup_output(&startup_output) == StartupEvidence::Shell
+                        {
+                            hook_waiting = false;
+                            directory_tracking_enabled = true;
+                            directory_filter.begin(directory_tracking_marker(&directory_marker_id));
+                            let script = directory_tracking_script(&directory_marker_id, remote_shell);
+                            if channel.data(script.as_bytes()).await.is_err() { break; }
+                        }
+                    }
                     if let Some(data) = directory_filter.flush_if_timed_out() {
                         // 与主数据路径同一检测器：握手窗口里冲刷的字节同样
                         // 参与 ZMODEM 触发检测（#90）。字节照常发布，检测器
@@ -122,13 +145,14 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                 }
                 command = terminal_rx.recv() => match command {
                     Some(TerminalCommand::Input(data)) => {
+                        manual_input_seen = true;
                         if channel.data(&data[..]).await.is_err() { break; }
                     }
                     Some(TerminalCommand::Resize { cols, rows }) => {
                         let _ = channel.window_change(cols.max(1), rows.max(1), 0, 0).await;
                     }
                     Some(TerminalCommand::DirectoryTracking { enabled }) => {
-                        if !enabled {
+                        if !enabled || disable_auto_input {
                             // Session-open arming made the hook session
                             // infrastructure: turning SFTP directory-follow
                             // off stops only the frontend navigation, while
@@ -146,7 +170,7 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                             // and burn a second probe channel per pane.
                             continue;
                         }
-                        if remote_shell == RemoteShell::Other {
+                        if remote_shell == RemoteShell::Other || menu_seen {
                             publish_terminal(
                                 &terminal_channel,
                                 TerminalStream::State,
@@ -159,6 +183,7 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                         if directory_tracking_enabled {
                             continue;
                         }
+                        hook_waiting = false;
                         directory_tracking_enabled = true;
                         directory_filter.begin(directory_tracking_marker(&directory_marker_id));
                         publish_terminal(
@@ -172,25 +197,13 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                         if channel.data(script.as_bytes()).await.is_err() { break; }
                     }
                     Some(TerminalCommand::InstallPromptHook { shell }) => {
-                        // Silent session-open arming: unsupported shells are
-                        // skipped without the toggle's unavailable event,
-                        // and an already-armed hook (user-facing toggle
-                        // raced ahead) is left untouched. The handshake
-                        // filter publishes `\r\x1b[2K` when it drops the
-                        // typed line's echo, so the first prompt after
-                        // arming starts on a clean line instead of being
-                        // appended to the pre-arming prompt.
-                        if !matches!(shell, RemoteShell::Bash | RemoteShell::Zsh) {
-                            continue;
+                        if matches!(shell, RemoteShell::Bash | RemoteShell::Zsh)
+                            && !directory_tracking_enabled
+                        {
+                            remote_shell = shell;
+                            hook_waiting = !manual_input_seen && !menu_seen
+                                && tokio::time::Instant::now() < hook_deadline;
                         }
-                        if directory_tracking_enabled {
-                            continue;
-                        }
-                        remote_shell = shell;
-                        directory_tracking_enabled = true;
-                        directory_filter.begin(directory_tracking_marker(&directory_marker_id));
-                        let script = directory_tracking_script(&directory_marker_id, shell);
-                        if channel.data(script.as_bytes()).await.is_err() { break; }
                     }
                     Some(TerminalCommand::Close) | None => {
                         // A terminal tab close must also end the remote shell:
@@ -213,6 +226,16 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                         _ => continue,
                     };
                     if stream == TerminalStream::Stdout {
+                        if !menu_seen && !directory_tracking_enabled
+                            && tokio::time::Instant::now() < hook_deadline
+                        {
+                            let tail = &data[data.len().saturating_sub(EVIDENCE_WINDOW)..];
+                            let excess = (startup_output.len() + tail.len()).saturating_sub(EVIDENCE_WINDOW);
+                            startup_output.drain(..excess);
+                            startup_output.extend_from_slice(tail);
+                            startup_output_at = tokio::time::Instant::now();
+                            menu_seen = classify_startup_output(&startup_output) == StartupEvidence::Menu;
+                        }
                         // Text observers (triggers, auto-sudo, agent capture)
                         // need a UTF-8 decode per frame; most sessions have none
                         // installed, so the decode is lazy: it only runs when one

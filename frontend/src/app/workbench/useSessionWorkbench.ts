@@ -12,7 +12,7 @@ const SESSIONS_KEYS = [
   "confirmLocalTerminal", "confirmRecordingClearAll", "connectCancelled", "connectCardState", "connectLog",
   "connectLogsOpen", "connectSucceeded", "connectViaRdpDialog", "connected", "connection",
   "connectionAuthMethod", "connectionAuthMethodLabel", "connectionId", "connectionIdentity", "connectionInfoOpen",
-  "connectionLatency", "connectionLatencyBusy", "connectionLatencyFailed", "connectionProtocol", "connectionReadOnly",
+  "connectionLatency", "connectionLatencyBusy", "connectionLatencyFailed", "connectionTimings", "connectionProtocol", "connectionReadOnly",
   "deleteRecording", "dismissRestoredLocalShell", "drainSerialFrames", "exportRecordingFromList",
   "exportRecordingGif", "formatRecordedAt", "handleVncFrame", "isLocalMode", "isRdpConnection",
   "isRdpMode", "isRdpResolutionActive", "isSerialMode", "isTelnetMode", "isVncConnection", "isVncMode",

@@ -351,7 +351,7 @@ async fn read_only_tools_respect_sensitive_path_denylist() {
 }
 
 #[tokio::test]
-async fn exec_whitelist_refuses_sensitive_paths_on_read_only() {
+async fn exec_is_refused_on_read_only() {
     let mut state = state();
     state.global_read_only = true;
     let error = state
@@ -367,8 +367,8 @@ async fn exec_whitelist_refuses_sensitive_paths_on_read_only() {
         .await
         .unwrap_err();
     assert!(
-        error.contains("not recognized"),
-        "expected whitelist refusal for a sensitive path, got: {error}"
+        error.contains("read-only"),
+        "expected read-only refusal, got: {error}"
     );
 }
 
@@ -711,39 +711,19 @@ async fn read_only_connection_gates_writes_and_unknown_commands() {
         assert!(error.contains("read-only"), "unexpected: {error}");
     }
 
-    // ssh_exec survives only for provably read-only commands: an
-    // unrecognized mutating command is refused by the whitelist (before
-    // any dialing), while a destructive pattern is refused outright.
-    let unknown = state
-        .call_dbx_with(
-            &json!({
-                "tool": "ssh_exec",
-                "arguments": { "command": "systemctl restart nginx" },
-                "lifecycle": lifecycle,
-            }),
-            None,
-        )
-        .await
-        .err()
-        .unwrap();
-    assert!(unknown.contains("not recognized"), "unexpected: {unknown}");
-
-    let destructive = state
-        .call_dbx_with(
-            &json!({
-                "tool": "ssh_exec",
-                "arguments": { "command": "rm -rf /etc" },
-                "lifecycle": lifecycle,
-            }),
-            None,
-        )
-        .await
-        .err()
-        .unwrap();
-    assert!(
-        destructive.contains("Refused on read-only"),
-        "unexpected: {destructive}"
-    );
+    for (tool, arguments) in [
+        ("ssh_exec", json!({ "command": "pwd" })),
+        ("ssh_terminal_input", json!({ "input": "\r" })),
+    ] {
+        let error = state
+            .call_dbx_with(
+                &json!({ "tool": tool, "arguments": arguments, "lifecycle": lifecycle }),
+                None,
+            )
+            .await
+            .unwrap_err();
+        assert!(error.contains("read-only"), "{tool}: {error}");
+    }
 
     // confirmDestructive cannot override a read-only connection.
     let confirmed = state
@@ -759,7 +739,7 @@ async fn read_only_connection_gates_writes_and_unknown_commands() {
         .err()
         .unwrap();
     assert!(
-        confirmed.contains("Refused on read-only"),
+        confirmed.contains("read-only"),
         "unexpected: {confirmed}"
     );
 }
@@ -875,8 +855,7 @@ async fn gate_combo_matrix_read_only_destructive_sudo_and_scope() {
         "read-only gate must fire before the whitelist, got: {error}"
     );
 
-    // 组合 5：只读连接 + 白名单巡检命令 + confirmDestructive:true →
-    // 确认位不改变白名单判定，调用照常走到拨号。
+    // 只读连接拒绝任意 ssh_exec，确认位也不能放行巡检命令。
     let error = ro_state
         .call_tool(
             "ssh_exec",
@@ -890,8 +869,8 @@ async fn gate_combo_matrix_read_only_destructive_sudo_and_scope() {
         .await
         .unwrap_err();
     assert!(
-        !error.contains("read-only") && !error.contains("not recognized"),
-        "inspection command must stay available on read-only, got: {error}"
+        error.contains("read-only"),
+        "ssh_exec must be refused on read-only, got: {error}"
     );
 
     // 组合 6：只读连接 + 灾难命令 + confirmDestructive:true →
@@ -909,7 +888,7 @@ async fn gate_combo_matrix_read_only_destructive_sudo_and_scope() {
         .await
         .unwrap_err();
     assert!(
-        error.contains("Refused on read-only"),
+        error.contains("read-only"),
         "read-only must refuse destructive commands outright, got: {error}"
     );
 
@@ -934,11 +913,10 @@ async fn gate_combo_matrix_read_only_destructive_sudo_and_scope() {
         .await
         .unwrap_err();
     assert!(
-        error.contains("Refused on read-only"),
+        error.contains("read-only"),
         "process kill switch must dominate the connection flag, got: {error}"
     );
-    // 同开关下白名单巡检命令仍可用（fail-closed 不等于全拒）：错误来自
-    // 拨号层而不是任何一道门。
+    // 进程级只读开关同样拦截 ssh_exec 巡检命令。
     let error = killed_state
         .call_tool(
             "ssh_exec",
@@ -948,10 +926,8 @@ async fn gate_combo_matrix_read_only_destructive_sudo_and_scope() {
         .await
         .unwrap_err();
     assert!(
-        !error.contains("read-only")
-            && !error.contains("not recognized")
-            && !error.contains("confirmDestructive"),
-        "uptime must pass the gates and fail at dialing, got: {error}"
+        error.contains("read-only"),
+        "process read-only must refuse ssh_exec, got: {error}"
     );
 
     // 组合 8：connectionScope 非空 × 内联凭据 × 灾难命令 → scope 是

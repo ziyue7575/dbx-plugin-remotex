@@ -197,7 +197,7 @@ function updateZmodemProgress(progress: ZmodemUploadProgress) {
   }
 }
 
-function finishZmodemUpload(cause?: unknown) {
+function finishZmodemUpload(cause?: unknown): boolean {
   const wasActive = zmodemState.value !== "idle";
   const receiving = zmodemState.value === "receiving";
   // 收尾容错：lrzsz sz 的 saybibi 只等 10s 接收方 ZFIN，慢了就直接退出不发
@@ -209,7 +209,7 @@ function finishZmodemUpload(cause?: unknown) {
   const savedCount = savedFileCount;
   const savedPath = receiveLastSavedPath;
   cancelZmodemUpload();
-  if (!wasActive) return;
+  if (!wasActive) return false;
   if (gracefulReceive) {
     showNotice(t("zmodemReceiveComplete", { count: savedCount }), savedPath
       ? [{ label: t("revealInFolder"), run: () => void revealTransferTarget(savedPath) }]
@@ -219,6 +219,7 @@ function finishZmodemUpload(cause?: unknown) {
     showError(new Error(t(key, { error: cause instanceof Error ? cause.message : String(cause) })), "terminal");
   }
   terminalGet()?.focus();
+  return true;
 }
 
 /**
@@ -306,7 +307,7 @@ function startZmodemReceive(session: ZmodemSession) {
   zmodemFileIndex.value = 0;
   zmodemFileCount.value = 0;
   void receiveZmodemSession(session, handleReceiveOffer).then((outcome) => {
-    if (session.aborted()) return; // 主动取消：cancelZmodemUpload 已收尾
+    if (zmodemSession !== session || session.aborted()) return; // 主动取消：cancelZmodemUpload 已收尾
     if (outcome.error !== undefined) {
       if (!session.has_ended()) {
         try { session.abort(); } catch {}
@@ -316,7 +317,7 @@ function startZmodemReceive(session: ZmodemSession) {
     }
     const savedCount = savedFileCount;
     const savedPath = receiveLastSavedPath;
-    finishZmodemUpload();
+    if (!finishZmodemUpload()) return;
     if (savedCount > 0) {
       showNotice(t("zmodemReceiveComplete", { count: savedCount }), savedPath
         ? [{ label: t("revealInFolder"), run: () => void revealTransferTarget(savedPath) }]
@@ -378,7 +379,10 @@ async function handleReceiveOffer(offer: ZmodemOffer): Promise<void> {
     on_input: (payload) => noteReceiveChunk(Uint8Array.from(payload), chunks, fileName, details),
   });
   if (receiveChannel === "sidecar") await saveReceivedFileViaSidecar(fileName, chunks);
-  else await saveHostFile(chunks, fileName);
+  else {
+    await saveHostFile(chunks, fileName);
+    savedFileCount += 1;
+  }
 }
 
 /** 宿主 fileTransfer 流式落盘：beginSave 打开目标后随 on_input 逐块写，

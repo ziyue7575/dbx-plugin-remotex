@@ -16,8 +16,11 @@ import { useSuggestionAnchor } from "./useSuggestionAnchor";
  * 分工：锚点读取/重锚在 useSuggestionAnchor，shell 采样在 useShellSniff，
  * 结构化补全浮层与 controller 接线在 useCompletionOverlay；本函数保留历史
  * 建议浮层（检索/抑制门/宽限/仲裁）并组合三者。 */
+import { LineTrustTracker, readTerminalPromptSlice } from "../../terminal/lib/emulator/terminalWordEditing";
+
 export function useCommandSuggestions(options: {
   terminal: () => Terminal | undefined;
+  getLocale?: () => string;
   getTerminalHost: () => HTMLElement | null | undefined;
   sendTerminalBytes: (data: Uint8Array) => void;
   getPendingTerminalInput: () => string;
@@ -116,6 +119,7 @@ const { sniffTerminalShell } = useShellSniff({ terminal: terminalGet });
 // FigCompletionSource 注入 CompletionController（解析→防抖→guard→菜单）；
 // 状态/按键/双浮层仲裁与 controller 接线收口在 useCompletionOverlay。
 const completionOverlay = useCompletionOverlay({
+  getLocale: options.getLocale,
   terminal: terminalGet,
   getPendingTerminalInput,
   commandRunning,
@@ -185,7 +189,19 @@ function suggestionTypingChar(data: string): string | null {
  * completionInputAllowed 的地方（常规键入路径），旁路写入（粘贴/快速命令）
  * 与 guard 抑制面一律关门。
  */
-function refreshSuggestionsAfterInput(data: string, lineBefore: string) {
+const lineTrust = new LineTrustTracker();
+const completionInputEpoch = () => lineTrust.inputEpoch;
+
+function recoverCompletionLine(epoch: number) {
+  if (!lineTrust.untrusted || isTerminalTransferBusy() || isInteractivePromptPending()) return;
+  const recovered = lineTrust.tryRecoverOnSettle(epoch, readTerminalPromptSlice(terminalGet()));
+  if (recovered === null) return;
+  setPendingTerminalInput(recovered);
+  completionController.lineChanged();
+  if (recovered) refreshSuggestionsAfterInput(recovered, "", false);
+}
+
+function refreshSuggestionsAfterInput(data: string, lineBefore: string, track = true) {
   // Warp 式 history 面板开启期间：建议/补全/ghost 浮层全部让位（同屏不叠
   // 两层浮层），面板按最新行缓冲实时过滤；面板关闭后的下一次键入恢复常规
   // 调度（guard 锁存暂停推进——面板期间 ↑↓/Enter 均被吞键，不会产生命令）。
@@ -195,6 +211,11 @@ function refreshSuggestionsAfterInput(data: string, lineBefore: string) {
   }
   const alternateActive = terminalGet()?.buffer.active.type === "alternate";
   const typingChar = suggestionTypingChar(data);
+  if (track && lineTrust.onInput(data, lineBefore, readTerminalPromptSlice(terminalGet()))) {
+    setCompletionInputAllowed(false);
+    closeSuggestions();
+    return;
+  }
 
   if (data.includes("\u0003")) {
     // Ctrl+C：打断当前行与跟随程序，锁存解除，浮层关闭。
@@ -333,6 +354,7 @@ function handleSuggestionKey(event: KeyboardEvent): boolean {
  *  与屏幕一致。 */
 function replaceTerminalLineWith(nextLine: string, pressEnter: boolean) {
   if (!terminalGet()) return;
+  lineTrust.reset(!pressEnter);
   const payload = "\u0015" + nextLine + (pressEnter ? "\r" : "");
   setPendingTerminalInput(pressEnter ? "" : nextLine);
   if (pressEnter) {
@@ -365,6 +387,7 @@ function fillSuggestion(item: CommandSuggestion) {
 /** 会话切换/断开：建议浮层与抑制门锁存一并复位（P1-1）；结构化补全在途
  * 结果经 resetSession 作废（sessionId guard 另有兜底）。由命令标记复位点调用。 */
 function resetSuggestionsForSession() {
+  lineTrust.reset();
   closeSuggestions();
   suggestionGuardState = createSuggestionGuardState();
   setCompletionInputAllowed(false);
@@ -404,6 +427,8 @@ function resetSuggestionsForSession() {
     sniffTerminalShell,
     lastTerminalCommand,
     resetSuggestionsForSession,
+    completionInputEpoch,
+    recoverCompletionLine,
     ignoreSuggestion,
   };
 }

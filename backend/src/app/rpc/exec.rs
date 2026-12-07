@@ -12,6 +12,9 @@ impl Plugin {
         match method {
             "ssh/exec" => {
                 let session_id = required_string(&params, "sessionId")?;
+                if self.runtime.block_on(self.ssh.completion_session_read_only(session_id))? {
+                    return Err("Command execution is disabled by the read-only connection setting".to_string());
+                }
                 let command = required_string(&params, "command")?;
                 let sudo = params.get("sudo").and_then(Value::as_bool).unwrap_or(false);
                 let timeout_secs = params.get("timeoutSecs").and_then(Value::as_u64);

@@ -51,7 +51,7 @@ impl Plugin {
             "completion" => self.handle_exec(method, params, emitter),
             "workbench" => self.handle_sessions(method, params, emitter),
             "ssh" => match group {
-                "session" | "sessions" | "status" => self.handle_sessions(method, params, emitter),
+                "session" | "sessions" | "status" | "latency" => self.handle_sessions(method, params, emitter),
                 "forward" => self.handle_forwarding(method, params, emitter),
                 "exec" => self.handle_exec(method, params, emitter),
                 "terminal" | "batchBar" => self.handle_terminal(method, params, emitter),

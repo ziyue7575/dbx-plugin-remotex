@@ -243,6 +243,7 @@ describe("useUploadChain explicit drop target and refresh", () => {
   });
 
   it("falls back to dataTransfer.files when webkitGetAsEntry is present but yields no roots", async () => {
+    globalWindow.dbxPlugin = { invoke: vi.fn(async () => ({ exists: false })) };
     const uploadSource = vi.fn<UploadSourceFn>(async () => true);
     const refreshAfterUpload = vi.fn(async (_targetDir?: string) => undefined);
     const { chain } = mountUploadChain({ session: { sessionId: "s1" }, uploadSource, refreshAfterUpload });
@@ -258,8 +259,7 @@ describe("useUploadChain explicit drop target and refresh", () => {
     await vi.waitFor(() => expect(uploadSource).toHaveBeenCalledTimes(1));
     expect(uploadSource.mock.calls[0]![0]).toBe("fallback.txt");
     expect(uploadSource.mock.calls[0]![4]).toBe("/tree/target");
-    // 预检桥不可用：不能声称「已确认不存在」而绕过 uploadSource 的再检查。
-    expect(uploadSource.mock.calls[0]![5]).toMatchObject({ duplicatePreCheckedAbsent: false });
+    expect(uploadSource.mock.calls[0]![5]).toMatchObject({ duplicatePreCheckedAbsent: true });
     expect(refreshAfterUpload).toHaveBeenCalledWith("/tree/target");
   });
 });
@@ -285,6 +285,24 @@ describe("useUploadChain force-ask duplicate policy", () => {
     expect(uploadSource).toHaveBeenCalledTimes(1);
     expect(uploadSource.mock.calls[0]![0]).toBe("a.txt");
     expect(uploadSource.mock.calls[0]![5]).toMatchObject({ duplicatePreCheckedAbsent: true });
+  });
+
+  it.each(["probe failed", "original name"])("rejects rename when the server returns %s", async (failure) => {
+    globalWindow.dbxPlugin = {
+      invoke: vi.fn(async (method: string) => {
+        if (method === "sftp/exists") return { exists: true };
+        if (failure === "probe failed") throw new Error(failure);
+        return { name: "a.txt" };
+      }),
+    };
+    const uploadSource = vi.fn<UploadSourceFn>(async () => true);
+    const { chain } = mountUploadChain({ session: { sessionId: "s1" }, uploadSource });
+    const pending = chain.uploadLocalFiles([new File(["x"], "a.txt")], "/dir", { forceAskDuplicates: true });
+    const rejected = expect(pending).rejects.toThrow();
+    await vi.waitFor(() => expect(chain.uploadDuplicatePrompt.value).not.toBeNull());
+    chain.resolveUploadDuplicate("rename");
+    await rejected;
+    expect(uploadSource).not.toHaveBeenCalled();
   });
 
   it("forceAskDuplicates rename resolves a unique name through sftp/rename-unique", async () => {

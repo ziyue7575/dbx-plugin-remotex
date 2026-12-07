@@ -75,6 +75,15 @@ watchEffect(() => {
   constrainedHeight.value = available > 0 && available < naturalHeight ? available : 0;
 }, { flush: "post" });
 
+// 浮层滚动前解除悬停激活，避免静止指针抢占选中项。
+watchEffect(() => {
+  const index = props.activeIndex;
+  void constrainedHeight.value;
+  void props.items.length;
+  hoverArmed.value = false;
+  rootEl.value?.querySelectorAll<HTMLElement>('[role="option"]')[index]?.scrollIntoView?.({ block: "nearest" });
+}, { flush: "post" });
+
 const style = computed(() => {
   if (!props.anchor) return undefined;
   // 右边缘越界（review 第二批）：浮层右缘超出可视区时整体左移，两侧各留

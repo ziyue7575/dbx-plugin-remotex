@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { decideSftpHotkey, isTextEditingTarget } from "../../features/sftp/lib/actions/sftpHotkeys";
+import { useSftpHotkeys } from "../../features/sftp/composables/actions/useSftpHotkeys";
+import { pathFromUri, parentPath } from "../../features/sftp/lib/paths/sftpRemotePaths";
 import { ref } from "vue";
 import { RefreshCw, X } from "@lucide/vue";
 import SftpWorkspacePanel from "./SftpWorkspacePanel.vue";
@@ -17,8 +20,7 @@ import type { CustomEditor, KnownEditor } from "../../features/sftp/lib/editor/e
  *  `<section class="sftp-pane right-panel">` 整段，含面板根 ref（sftpPane 经
  *  defineExpose 回传 App，保持 focusSftpPaneOnPointerDown 的既有语义）、两视图
  *  切换、SFTP 工作区与指标视图包裹。可见性门与分隔条仍由 App 持有：
- *  分隔条的拖拽比例属于外层 pane 布局，不随本组件迁移。容器管理已迁到终端列
- *  底部的独立分屏（features/docker/components/ContainerManagerPane.vue）。
+ *  分隔条的拖拽比例属于外层 pane 布局，不随本组件迁移。容器管理由工作台浮窗独立承载。
  *
  *  数据面全部显式下传：只读态走 props（SFTP 工作区按组件 props 形状整体传递），
  *  可写模型（路径/编辑态/弹层开关/搜索草稿/列过滤/右键菜单负载…）走 v-model
@@ -58,6 +60,7 @@ type SidePanelShell = {
 };
 
 type SidePanelMetrics = {
+  connectionLatency?: number | null;
   view: ServerMetricsView;
   distroBadge: { color: string; name: string; label: string } | null;
   hostname?: string | null;
@@ -118,7 +121,9 @@ const emit = defineEmits<{
   (e: "file-row-keydown", event: KeyboardEvent, entry: SftpSanitizedEntry): void;
   (e: "folder-menu-action", action: "mkdir" | "newFile" | "upload" | "uploadFolder" | "symlink", entry: SftpSanitizedEntry): void;
   (e: "open-entry", entry: SftpSanitizedEntry): void;
-  (e: "download-entry", entry: SftpSanitizedEntry, useSudo: boolean): void;
+  (e: "multi-upload"): void;
+  (e: "send-to-session", entries: ReadonlyArray<SftpSanitizedEntry>): void;
+  (e: "download-entry", entry: SftpSanitizedEntry, useSudo: boolean, chooseTarget?: boolean): void;
   (e: "refresh-sftp-folder", entry: SftpSanitizedEntry): void;
   (e: "ensure-external-editors"): void;
   (e: "open-with-system-entry", entry: SftpSanitizedEntry): void;
@@ -152,6 +157,35 @@ const otpPanelOpen = defineModel<boolean>("otpPanelOpen", { required: true });
 /** 面板根包装元素：App 的 focusSftpPaneOnPointerDown 经 defineExpose 回填使用。 */
 const sftpPane = ref<HTMLElement>();
 
+const { sftpHotkeys } = useSftpHotkeys();
+
+function onSftpKeydown(event: KeyboardEvent) {
+  if (!shell.sftpViewActive || event.defaultPrevented || event.isComposing || isTextEditingTarget(event.target)) return;
+  const up = currentPath.value === "/" ? "" : parentPath(currentPath.value);
+  const action = decideSftpHotkey(event, sftpHotkeys.value, {
+    connected: sftp.connected,
+    canWrite: sftp.canWrite,
+    selectionCount: sftp.selectedEntries.length,
+    loading: sftp.loadingFiles,
+    atRoot: !up || pathBarEditing.value,
+  });
+  if (!action) return;
+  event.preventDefault();
+  const selected = sftp.selectedEntries[0];
+  if (selected?.kind === "directory" && (action === "rename" || action === "delete-single")) {
+    const path = pathFromUri(selected.uri);
+    if (path === "/" || path === currentPath.value) return;
+  }
+  if (action === "refresh") emit("load-directory");
+  if (action === "go-up" && up) emit("go-to-path", up);
+  if (action === "rename" && selected) emit("begin-rename", selected);
+  if (action === "delete-single" && selected) deleteTarget.value = selected;
+  if (action === "delete-multi") batchDeleteOpen.value = true;
+  if (action === "new-folder" && !sftp.loadingFiles && !pathBarEditing.value) {
+    emit("folder-menu-action", "mkdir", { uri: `sftp:${currentPath.value || "/"}`, name: sftp.pathCrumbs.at(-1)?.name || "/", kind: "directory" });
+  }
+}
+
 defineExpose({ sftpPane });
 </script>
 
@@ -163,6 +197,7 @@ defineExpose({ sftpPane });
     tabindex="-1"
     :class="{ 'drag-active': shell.dragActive && shell.sftpViewActive }"
     @pointerdown="emit('focus-pane', $event)"
+    @keydown="onSftpKeydown"
     @paste.capture="shell.sftpViewActive && emit('sftp-paste', $event)"
     @dragenter.prevent="shell.sftpViewActive && emit('sftp-drag-enter', $event)"
     @dragover.prevent
@@ -216,7 +251,9 @@ defineExpose({ sftpPane });
       @file-row-keydown="(event, entry) => emit('file-row-keydown', event, entry)"
       @folder-menu-action="(action, entry) => emit('folder-menu-action', action, entry)"
       @open-entry="emit('open-entry', $event)"
-      @download-entry="(entry, useSudo) => emit('download-entry', entry, useSudo)"
+      @multi-upload="emit('multi-upload')"
+      @send-to-session="(entries) => emit('send-to-session', entries)"
+      @download-entry="(entry, useSudo, chooseTarget) => emit('download-entry', entry, useSudo, chooseTarget)"
       @refresh-sftp-folder="emit('refresh-sftp-folder', $event)"
       @ensure-external-editors="emit('ensure-external-editors')"
       @open-with-system-entry="emit('open-with-system-entry', $event)"
@@ -235,6 +272,9 @@ defineExpose({ sftpPane });
     <template v-else-if="shell.rightPanelView === 'metrics'">
       <header class="side-panel-head">
         <h2>{{ t("metrics") }}</h2>
+        <span v-if="metrics.connectionLatency !== undefined" class="mono" :title="t('connectionInfoLatency')">
+          {{ metrics.connectionLatency === null ? "—" : `${Math.round(metrics.connectionLatency)} ms` }}
+        </span>
         <span class="side-panel-head-actions">
           <button class="icon-button compact" :title="t('refresh')" :aria-label="t('refresh')" :disabled="metrics.loading" @click="emit('refresh-metrics')"><RefreshCw :class="{ spinning: metrics.loading }" /></button>
           <button class="icon-button compact" :title="t('close')" :aria-label="t('close')" @click="emit('close-panel')"><X /></button>

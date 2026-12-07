@@ -465,6 +465,7 @@ const messages = {
     },
     rename: "名前を変更",
     download: "ダウンロード",
+    downloadTo: "ダウンロード先…",
     openFolder: "フォルダーを開く",
     preview: "プレビュー",
     confirm: "確認",

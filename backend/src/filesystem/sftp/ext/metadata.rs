@@ -229,7 +229,7 @@ pub async fn rename_unique(
                     // NO_SUCH_FILE-only 契约（同 raw_exists_decision）：把任何
                     // lstat 错误当"目标不存在"会在链路抖动下让原名直接撞上
                     // 既有文件、上传走 CREAT|TRUNC 静默覆盖。
-                    if raw_exists_decision(client.lstat(&raw).await)? {
+                    if !raw_exists_decision(client.lstat(&raw).await)? {
                         return Ok(json!({ "name": candidate, "conflict": index > 0 }));
                     }
                 }
@@ -251,11 +251,11 @@ pub async fn rename_unique(
         session.symlink_metadata(full)
     };
     for (index, candidate) in unique_name_candidates(&clean).into_iter().enumerate() {
-        let absent = match probe(&candidate).await {
-            Ok(_) => false,
+        let exists = match probe(&candidate).await {
+            Ok(_) => true,
             Err(error) => high_level_exists_decision(&error)?,
         };
-        if absent {
+        if !exists {
             return Ok(json!({ "name": candidate, "conflict": index > 0 }));
         }
     }

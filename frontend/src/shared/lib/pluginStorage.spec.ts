@@ -16,6 +16,9 @@ describe("ssh pluginStore wiring", () => {
     expect([...PLUGIN_STORE_KEYS].sort()).toEqual(
       [
         "sftp-path-history",
+        "ssh-last-download-directory",
+        "ssh-relay-target-dir",
+        "ssh-sftp-hotkeys",
         "ssh-command-history",
         // 命令 → 最近执行时刻（Warp 式 history 面板相对时间），与命令环同采集口。
         "ssh-command-history-times",

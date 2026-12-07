@@ -18,6 +18,15 @@ fn classify_entry_kind_maps_wire_types() {
 /// without copying the remaining tree per chunk.
 #[tokio::test]
 async fn tree_download_streams_multiple_files_across_chunks() {
+    exercise_staged_tree_download(true).await;
+}
+
+#[tokio::test]
+async fn staged_tree_download_to_disk_does_not_copy_extracted_files() {
+    exercise_staged_tree_download(false).await;
+}
+
+async fn exercise_staged_tree_download(emit_chunks: bool) {
     let data_dir = tempfile::tempdir().expect("tempdir");
     let root = data_dir.path().join("tree-root");
     std::fs::create_dir_all(root.join("sub")).expect("root");
@@ -57,7 +66,7 @@ async fn tree_download_streams_multiple_files_across_chunks() {
             size: total,
             next_offset: 0,
             sink: None,
-            emit_chunks: true,
+            emit_chunks,
             tree: Some(Arc::new(TreeDownloadState::new(
                 root.clone(),
                 3,
@@ -108,44 +117,50 @@ async fn tree_download_streams_multiple_files_across_chunks() {
         assert!(calls < 10, "tree chunk loop did not terminate: {response}");
     }
     assert_eq!(offset, total, "aggregate offset must cover every byte");
-    assert!(
-        calls >= 3,
-        "300 KiB + tail files must take at least three chunk calls"
-    );
-
-    let messages = framed_messages(&sink);
-    assert!(
-        messages.iter().any(|message| matches!(
-            message,
-            FramedMessage::Json(value) if value["method"] == "sftp/transfer/progress"
-        )),
-        "tree chunk progress events must still be emitted"
-    );
-    let binary: Vec<Vec<u8>> = messages
-        .into_iter()
-        .filter_map(|message| match message {
-            FramedMessage::Binary { channel, data }
-                if channel == format!("sftp/download/{task_id}") =>
-            {
-                Some(data)
-            }
-            _ => None,
-        })
-        .collect();
-    assert_eq!(binary.len(), calls as usize);
-    let mut streamed = Vec::new();
-    for (index, frame) in binary.iter().enumerate() {
-        let frame_offset = u64::from_be_bytes(frame[..8].try_into().expect("frame offset"));
-        let expected_offset = streamed.len() as u64;
-        assert_eq!(
-            frame_offset, expected_offset,
-            "binary frame {index} carries a stale offset"
+    if emit_chunks {
+        assert!(
+            calls >= 3,
+            "300 KiB + tail files must take at least three chunk calls"
         );
-        streamed.extend_from_slice(&frame[8..]);
+
+        let messages = framed_messages(&sink);
+        assert!(
+            messages.iter().any(|message| matches!(
+                message,
+                FramedMessage::Json(value) if value["method"] == "sftp/transfer/progress"
+            )),
+            "tree chunk progress events must still be emitted"
+        );
+        let binary: Vec<Vec<u8>> = messages
+            .into_iter()
+            .filter_map(|message| match message {
+                FramedMessage::Binary { channel, data }
+                    if channel == format!("sftp/download/{task_id}") =>
+                {
+                    Some(data)
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(binary.len(), calls as usize);
+        let mut streamed = Vec::new();
+        for (index, frame) in binary.iter().enumerate() {
+            let frame_offset = u64::from_be_bytes(frame[..8].try_into().expect("frame offset"));
+            let expected_offset = streamed.len() as u64;
+            assert_eq!(
+                frame_offset, expected_offset,
+                "binary frame {index} carries a stale offset"
+            );
+            streamed.extend_from_slice(&frame[8..]);
+        }
+        assert_eq!(streamed.len() as u64, total);
+        assert_eq!(&streamed[..big.len()], big.as_slice());
+        assert_eq!(&streamed[big.len()..], small.as_slice());
+    } else {
+        assert_eq!(calls, 1);
+        assert_eq!(std::fs::read_dir(&root).unwrap().count(), 3);
+        assert_eq!(std::fs::read_dir(root.join("sub")).unwrap().count(), 1);
     }
-    assert_eq!(streamed.len() as u64, total);
-    assert_eq!(&streamed[..big.len()], big.as_slice());
-    assert_eq!(&streamed[big.len()..], small.as_slice());
 
     // Every file landed under its mirrored relative path and the shared tree
     // state has no queued/current file left.

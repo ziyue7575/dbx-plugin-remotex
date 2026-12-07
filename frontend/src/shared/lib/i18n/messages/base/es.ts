@@ -465,6 +465,7 @@ const messages = {
     },
     rename: "Renombrar",
     download: "Descargar",
+    downloadTo: "Descargar en…",
     openFolder: "Abrir carpeta",
     preview: "Vista previa",
     confirm: "Confirmar",

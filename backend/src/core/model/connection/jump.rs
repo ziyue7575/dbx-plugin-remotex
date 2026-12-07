@@ -123,6 +123,7 @@ impl JumpHost {
             // Jump hops carry no interactive terminal, so no activity
             // keepalive either.
             terminal_keepalive_secs: 0,
+            disable_auto_input: false,
             read_only: false,
             sudo_password: String::new(),
             totp_secret: self.totp_secret.clone(),

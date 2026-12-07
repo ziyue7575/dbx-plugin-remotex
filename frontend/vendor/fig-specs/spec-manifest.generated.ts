@@ -2,6 +2,18 @@
 // 冻结形态：Readonly<Record<string, FigSpecRaw>> 静态 import map（fig/source.ts，决策 D2'）。
 // allowlist 语义见 snapshot.json（预算裁剪；全量体积表见 docs/plans/fig/fig-specs-size-report.md）。
 
+import spec_ansible_playbook from "./build/ansible-playbook.js";
+import spec_python3 from "./build/python3.js";
+import spec_pip3 from "./build/pip3.js";
+import spec_pip from "./build/pip.js";
+import spec_go from "./build/go.js";
+import spec_rsync from "./build/rsync.js";
+import spec_docker_compose from "./build/docker-compose.js";
+import spec_apt from "./build/apt.js";
+import spec_tar from "./build/tar.js";
+import spec_tmux from "./build/tmux.js";
+import spec_systemctl from "./build/systemctl.js";
+import spec_kubectl from "./build/kubectl.js";
 import spec__ from "./build/-.js";
 import spec__capgo_cli from "./build/@capgo/cli.js";
 import spec__fig_publish_spec from "./build/@fig/publish-spec.js";
@@ -728,6 +740,18 @@ import spec_zipcloak from "./build/zipcloak.js";
 import spec_zoxide from "./build/zoxide.js";
 
 export const manifest = {
+  "ansible-playbook": spec_ansible_playbook,
+  "python3": spec_python3,
+  "pip3": spec_pip3,
+  "pip": spec_pip,
+  "go": spec_go,
+  "rsync": spec_rsync,
+  "docker-compose": spec_docker_compose,
+  "apt": spec_apt,
+  "tar": spec_tar,
+  "tmux": spec_tmux,
+  "systemctl": spec_systemctl,
+  "kubectl": spec_kubectl,
   "-": spec__,
   "@capgo/cli": spec__capgo_cli,
   "@fig/publish-spec": spec__fig_publish_spec,
@@ -1476,7 +1500,9 @@ export const specNames: readonly string[] = [
   "ansible-doc",
   "ansible-galaxy",
   "ansible-lint",
+  "ansible-playbook",
   "ant",
+  "apt",
   "arch",
   "asar",
   "asciinema",
@@ -1735,6 +1761,7 @@ export const specNames: readonly string[] = [
   "do",
   "do-release-upgrade",
   "docker",
+  "docker-compose",
   "doctl",
   "dog",
   "doggo",
@@ -1813,6 +1840,7 @@ export const specNames: readonly string[] = [
   "git-quick-stats",
   "github",
   "gltfjsx",
+  "go",
   "goland",
   "googler",
   "goreleaser",
@@ -1872,6 +1900,7 @@ export const specNames: readonly string[] = [
   "knex",
   "kool",
   "kotlinc",
+  "kubectl",
   "kubectx",
   "kubens",
   "laravel",
@@ -1975,6 +2004,8 @@ export const specNames: readonly string[] = [
   "phpunit-watcher",
   "pijul",
   "ping",
+  "pip",
+  "pip3",
   "pipx",
   "pkg-config",
   "pkgutil",
@@ -2003,6 +2034,7 @@ export const specNames: readonly string[] = [
   "pytest",
   "python",
   "python/http.server",
+  "python3",
   "q",
   "qodana",
   "quasar",
@@ -2018,6 +2050,7 @@ export const specNames: readonly string[] = [
   "rm",
   "rmdir",
   "rome",
+  "rsync",
   "rubocop",
   "ruby",
   "rubymine",
@@ -2080,6 +2113,7 @@ export const specNames: readonly string[] = [
   "swc",
   "symfony",
   "sysctl",
+  "systemctl",
   "tac",
   "tail",
   "tailcall",
@@ -2087,6 +2121,7 @@ export const specNames: readonly string[] = [
   "tailwindcss",
   "tangram",
   "taplo",
+  "tar",
   "task/go-task",
   "tb",
   "tccutil",
@@ -2099,6 +2134,7 @@ export const specNames: readonly string[] = [
   "time",
   "tldr",
   "tmutil",
+  "tmux",
   "tmuxinator",
   "tokei",
   "top",
