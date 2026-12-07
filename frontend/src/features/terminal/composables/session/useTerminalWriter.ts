@@ -131,6 +131,8 @@ export interface TerminalWriterOptions {
   actionLinksEnabled: () => boolean;
   stampGutterWrittenRows: () => void;
   syncSuggestionAnchorsOnSettle: () => void;
+  completionInputEpoch?: () => number;
+  recoverCompletionLine?: (epoch: number) => void;
   syncGhostAnchorOnSettle: () => void;
   rescanHighlightViewport: () => void;
   scheduleActionLinkScan: (startRow: number, endRow: number) => void;
@@ -219,11 +221,13 @@ export function useTerminalWriter(options: TerminalWriterOptions) {
     isAlternateScreen: () => terminalGet()?.buffer?.active?.type === "alternate",
   });
   let outputInFlightBytes = 0;
-  function settleOutputChunk(chunk: Uint8Array) {
+  let queuedInputEpoch: number | undefined;
+  function settleOutputChunk(chunk: Uint8Array, inputEpoch: number | undefined) {
     outputInFlightBytes = Math.max(0, outputInFlightBytes - chunk.byteLength);
     // 写入完成回调同时是模式复评点；恢复时挂起的扫描由 onOutputGateRelease 补上。
     if (outputGate.feed(outputInFlightBytes) && outputGate.mode === "normal") onOutputGateRelease();
     stampGutterWrittenRows();
+    if (outputInFlightBytes === 0 && inputEpoch !== undefined) options.recoverCompletionLine?.(inputEpoch);
     syncSuggestionAnchorsOnSettle();
     syncGhostAnchorOnSettle();
   }
@@ -238,15 +242,16 @@ export function useTerminalWriter(options: TerminalWriterOptions) {
     sink: (data) => {
       const terminal = terminalGet();
       if (!terminal) return;
+      const inputEpoch = queuedInputEpoch;
       outputInFlightBytes += data.byteLength;
       if (outputGate.feed(outputInFlightBytes) && outputGate.mode === "strained") {
         showNotice(t("backpressure.engaged"));
         scheduleGutterRecompute();
       }
       if (outputGate.mode === "strained") {
-        for (const frame of outputGate.write(data)) terminal.write(frame, () => settleOutputChunk(frame));
+        for (const frame of outputGate.write(data)) terminal.write(frame, () => settleOutputChunk(frame, inputEpoch));
       } else {
-        terminal.write(data, () => settleOutputChunk(data));
+        terminal.write(data, () => settleOutputChunk(data, inputEpoch));
       }
     },
   });
@@ -291,6 +296,7 @@ export function useTerminalWriter(options: TerminalWriterOptions) {
     const suppressPromptNewline = isTransferBusy() || terminal?.buffer.active.type === "alternate";
     const framed = promptNewline.push(data, { suppressInsert: suppressPromptNewline });
     // 传输期（zmodem/trzsz）二进制显示流不参与着色，避免改写协议数据。
+    queuedInputEpoch = options.completionInputEpoch?.();
     terminalWriteThrottle.write(isTransferBusy() ? framed : outputColorizer.transform(framed));
   }
 

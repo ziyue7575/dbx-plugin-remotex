@@ -425,7 +425,7 @@ impl SshRuntime {
             .read()
             .unwrap_or_else(|poison| poison.into_inner())
             .useful();
-        let attach = connection.sudo_enabled() && !connection.read_only && useful;
+        let attach = connection.sudo_enabled() && !connection.read_only && !connection.disable_auto_input && useful;
         let mut watcher = entry
             .auto_sudo
             .lock()
@@ -456,7 +456,7 @@ impl SshRuntime {
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
         match (
-            (connection.triggers_enabled)
+            (connection.triggers_enabled && !connection.disable_auto_input)
                 .then_some(connection.triggers.as_ref())
                 .flatten(),
             engine.is_some(),

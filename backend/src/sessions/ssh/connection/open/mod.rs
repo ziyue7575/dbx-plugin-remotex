@@ -3,6 +3,7 @@
 use super::*;
 
 mod error;
+mod prompt_evidence;
 mod pty;
 mod reader;
 mod register;
@@ -45,11 +46,12 @@ impl SshRuntime {
             .unwrap_or(false)
     }
 
-    pub async fn open_session(
+    pub(in super::super) async fn open_session_timed(
         self: &Arc<Self>,
         request: &SessionOpenRequest,
         operation_id: &str,
         emitter: PluginEmitter,
+        phase_clock: Arc<PhaseClock>,
     ) -> Result<Value, String> {
         // WT-4 (WezTerm `spawn` parity): resolve the optional command-session
         // request BEFORE any dial or transport lease, so a malformed command
@@ -161,6 +163,7 @@ impl SshRuntime {
                 )
             };
 
+        phase_clock.mark("Authentication / transport");
         let (remote_shell, directory_tracking_supported, channel) = match self
             .open_terminal_channel(
                 &handle,
@@ -178,6 +181,7 @@ impl SshRuntime {
                 return Err(error);
             }
         };
+        phase_clock.mark("PTY");
         let (session_id, entry, terminal_rx) = self
             .register_session(
                 request,
@@ -186,6 +190,7 @@ impl SshRuntime {
                 handle,
                 transport_lease,
                 inherited_orchestration,
+                phase_clock.to_json(),
             )
             .await;
         Self::spawn_terminal_keepalive(&connection, &entry);
@@ -212,6 +217,7 @@ impl SshRuntime {
             emitter,
             task_id: session_id.clone(),
             directory_marker_id: session_id.clone(),
+            disable_auto_input: connection.disable_auto_input,
             channel,
             remote_shell,
             terminal_rx,
@@ -234,7 +240,7 @@ impl SshRuntime {
             "connected": true,
             "sequence": 0,
             "chunkSize": TRANSFER_CHUNK_SIZE,
-            "directoryTrackingSupported": directory_tracking_supported
+            "directoryTrackingSupported": directory_tracking_supported && !connection.disable_auto_input
         }))
     }
 }

@@ -110,7 +110,7 @@ function probeLocalCapabilities() {
   return localCapabilities;
 }
 
-type DownloadRemoteFileInput = { remotePath: string; name: string; size?: number; forceSudo?: boolean };
+type DownloadRemoteFileInput = { remotePath: string; name: string; size?: number; forceSudo?: boolean; chooseTarget?: boolean };
 
 /** 会话级传输深度门（sidecar 权威）在上传/下载/树任务间共享。批量下载
  * 并发启动时可能撞上探测与插入之间的瞬时满槽；按 500ms 退避重试，最多
@@ -133,7 +133,7 @@ async function startWithDepthRetry<T>(start: () => Promise<T>): Promise<T> {
  * 全部复用既有下载管线，取消路径的 sftp/transfer/cancel 对 sudo 任务同样
  * 生效（sidecar 会顺带清掉远端临时件）。retry 供调用方提供原入口的重试。 */
 async function downloadRemoteFile(input: DownloadRemoteFileInput, retry?: () => void) {
-  const { remotePath, name, size, forceSudo = false } = input;
+  const { remotePath, name, size, forceSudo = false, chooseTarget = false } = input;
   openTransferPanel();
   if (!session.value) return;
   // Prefer the sidecar local sink on desktop so completed downloads retain a
@@ -142,11 +142,15 @@ async function downloadRemoteFile(input: DownloadRemoteFileInput, retry?: () => 
   // local filesystem is unavailable (web/docker).
   const local = await probeLocalCapabilities();
   const saveToLocal = !!local?.canSaveLocal;
+  if (chooseTarget && !saveToLocal) {
+    showError(new Error(t("folderDownload.unsupported")), "sftp");
+    return;
+  }
   // 「使用默认地址」关闭时先选保存目录；取消则整次下载不发生。
   // 仅本地落盘可指定目录——web/docker 浏览器下载由浏览器决定位置。
   let dirOverride = "";
   let setDefaultAfter = false;
-  if (saveToLocal && !loadDownloadUseDefaultDir()) {
+  if (saveToLocal && (chooseTarget || !loadDownloadUseDefaultDir())) {
     const chosen = await askDownloadTarget(name);
     if (chosen === undefined) return;
     dirOverride = chosen.dir.trim();
@@ -273,7 +277,7 @@ async function downloadRemoteFile(input: DownloadRemoteFileInput, retry?: () => 
 }
 
 /** 树条目入口：只做 entry → downloadRemoteFile 参数的适配（目录走递归下载）。 */
-async function downloadEntry(entry: DownloadListEntry, forceSudo = false) {
+async function downloadEntry(entry: DownloadListEntry, forceSudo = false, chooseTarget = false) {
   fileMenu.value = undefined;
   // 目录条目走递归文件夹下载（tree/start + 同一分块管线）；文件沿用单文件管线。
   // sudo 下载只覆盖普通文件：root 目录没有对应的暂存语义，明确拒绝。
@@ -282,13 +286,13 @@ async function downloadEntry(entry: DownloadListEntry, forceSudo = false) {
     return;
   }
   if (entry.kind === "directory") {
-    await downloadDirectoryEntry(entry);
+    await downloadDirectoryEntry(entry, chooseTarget);
     return;
   }
   if (entry.kind !== "file") return;
   await downloadRemoteFile(
-    { remotePath: pathFromUri(entry.uri), name: entry.name, size: entry.size, forceSudo },
-    () => void downloadEntry(entry, forceSudo),
+    { remotePath: pathFromUri(entry.uri), name: entry.name, size: entry.size, forceSudo, chooseTarget },
+    () => void downloadEntry(entry, forceSudo, chooseTarget),
   );
 }
 
@@ -297,7 +301,7 @@ async function downloadEntry(entry: DownloadListEntry, forceSudo = false) {
 // 只跟进度）；与文件下载的差异：必须本机落盘（web/docker 无本地文件系统时
 // 不可用），循环跑到 eof 为止（空树也会先收到一次空 eof 块），根名撞车由
 // sidecar 自动让位（无「覆盖」语义），取消/未完成时 sidecar 整树删除。
-async function downloadDirectoryEntry(entry: DownloadListEntry) {
+async function downloadDirectoryEntry(entry: DownloadListEntry, chooseTarget = false) {
   fileMenu.value = undefined;
   openTransferPanel();
   if (!session.value || entry.kind !== "directory") return;
@@ -310,7 +314,7 @@ async function downloadDirectoryEntry(entry: DownloadListEntry) {
   // 「使用默认地址」关闭时先选保存目录；取消则整次下载不发生。
   let dirOverride = "";
   let setDefaultAfter = false;
-  if (!loadDownloadUseDefaultDir()) {
+  if (chooseTarget || !loadDownloadUseDefaultDir()) {
     const chosen = await askDownloadTarget(entry.name);
     if (chosen === undefined) return;
     dirOverride = chosen.dir.trim();

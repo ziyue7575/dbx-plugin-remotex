@@ -54,6 +54,9 @@ impl SshRuntime {
             .get(session_id)
             .cloned()
             .ok_or(NO_TERMINAL_SESSION_MESSAGE.to_string())?;
+        if session.read_only {
+            return Err("Terminal command injection is disabled by the read-only connection setting".to_string());
+        }
         // Strip control characters so the injected text cannot drive the
         // terminal or the auto-sudo state machine (same trust domain as the
         // quick-command bar: raw keyboard input, no shell quoting surface).

@@ -88,6 +88,8 @@ export function installWorkbenchSessionIo(deps: Deps) {
     actionLinksEnabled: () => late.actionLinksEnabled.value,
     stampGutterWrittenRows: () => late.stampGutterWrittenRows(),
     syncSuggestionAnchorsOnSettle: () => syncSuggestionAnchorsOnSettle(),
+    completionInputEpoch: deps.completionInputEpoch,
+    recoverCompletionLine: deps.recoverCompletionLine,
     syncGhostAnchorOnSettle: () => late.syncGhostAnchorOnSettle(),
     rescanHighlightViewport: () => late.rescanHighlightViewport(),
     scheduleActionLinkScan: (start, end) => late.scheduleActionLinkScan(start, end),

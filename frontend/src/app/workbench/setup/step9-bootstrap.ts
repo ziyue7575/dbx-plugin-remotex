@@ -274,6 +274,7 @@ export function installWorkbenchBootstrap(deps: Deps) {
   }));
 
   const sidePanelMetrics = computed(() => ({
+    connectionLatency: deps.connectionLatency.value,
     view: metricsView.value,
     distroBadge: metricsDistroBadge.value,
     hostname: metrics.value?.hostname,
@@ -281,6 +282,7 @@ export function installWorkbenchBootstrap(deps: Deps) {
   }));
 
   const sidePanelSftp = computed(() => ({
+    connectionLatency: deps.connectionLatency.value,
     connected: connected.value,
     loadingFiles: loadingFiles.value,
     panelSurface: panelSurface.value,

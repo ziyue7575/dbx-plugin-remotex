@@ -465,6 +465,7 @@ const messages = {
     },
     rename: "Rinomina",
     download: "Scarica",
+    downloadTo: "Scarica in…",
     openFolder: "Apri cartella",
     preview: "Anteprima",
     confirm: "Conferma",

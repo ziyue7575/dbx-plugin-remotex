@@ -30,6 +30,7 @@ pub(crate) struct SessionEntry {
     pub(crate) connection_id: String,
     pub(crate) workbench_id: RwLock<String>,
     pub(crate) read_only: bool,
+    pub(crate) connection_timings: Value,
     pub(crate) connected: AtomicBool,
     /// SFTP-only transport opened by the remote-desktop file transfer panel:
     /// no PTY, no replay buffer, never listed as an SSH session and never a

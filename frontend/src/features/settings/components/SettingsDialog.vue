@@ -19,6 +19,7 @@ import { SETTINGS_CATEGORIES } from "../lib/settingsNavCategories";
 import { useSettingsNav } from "../composables/useSettingsNav";
 import { Dialog, DialogContent, DialogTitle } from "../../../shared/ui/dialog/index";
 import { Tabs, TabsList, TabsTrigger } from "../../../shared/ui/tabs/index";
+import SftpHotkeyEditor from "../../sftp/components/SftpHotkeyEditor.vue";
 import TerminalHotkeyEditor from "../../terminal/components/TerminalHotkeyEditor.vue";
 import HighlightRulesSection from "../../terminal/components/HighlightRulesSection.vue";
 import QuickCommandsSection from "../../quick-commands/components/QuickCommandsSection.vue";
@@ -439,6 +440,7 @@ defineExpose({ consumeInlineEsc, setDownloadDirDraft, setDownloadUseDefaultDraft
             <h3 class="settings-section-title">{{ t("terminalHotkeys.sectionTitle") }}</h3>
             <p class="muted settings-note">{{ t("terminalHotkeys.hint") }}</p>
             <TerminalHotkeyEditor :bindings="terminalHotkeys" :apple-platform="applePlatform" :t="t" @update="updateHotkeys" />
+            <SftpHotkeyEditor :t="t" />
             </div>
 
           <SettingsSecurityPane

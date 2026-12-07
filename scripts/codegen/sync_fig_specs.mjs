@@ -55,6 +55,10 @@ const NPM_PACKAGES = [
 // 调整为 500KB（git spec bundled ~400KB，300KB 会把最常用命令裁掉——写进
 // docs/plans/fig/fig-specs-size-report.md）。
 const DEFAULT_TOTAL_BUDGET_BYTES = 5 * 1024 * 1024;
+const OPS_RESERVE_BYTES = 560 * 1024;
+const OPS_PRIORITY = new Set(["kubectl", "systemctl", "tmux", "tar", "apt", "docker-compose", "rsync", "go", "pip", "pip3", "python3", "ansible-playbook"]);
+const PIP3_WRAPPER = 'import base from "./pip.js";\nexport default { ...base, name: "pip3" };\n';
+
 const DEFAULT_SINGLE_BUDGET_BYTES = 500 * 1024;
 const TOTAL_BUDGET_BYTES = Number(process.env.FIG_SPEC_BUDGET_TOTAL_BYTES ?? DEFAULT_TOTAL_BUDGET_BYTES);
 const SINGLE_BUDGET_BYTES = Number(process.env.FIG_SPEC_BUDGET_SINGLE_BYTES ?? DEFAULT_SINGLE_BUDGET_BYTES);
@@ -410,8 +414,21 @@ const main = async () => {
     .flatMap((m) => constArrays[m[1]] ?? []);
 
   const byName = new Map(compiled.map((c) => [c.name, c]));
+  const pip3 = byName.get("pip3");
+  const usePipAlias = !!pip3 && byName.has("pip");
+  if (usePipAlias) pip3.bytes = Buffer.byteLength(PIP3_WRAPPER);
   const allow = [];
   let total = 0;
+  let opsBytes = 0;
+  for (const name of OPS_PRIORITY) {
+    const spec = byName.get(name);
+    if (!spec) die(`缺少运维补全语料：${name}`);
+    if (spec.bytes > SINGLE_BUDGET_BYTES || opsBytes + spec.bytes > OPS_RESERVE_BYTES) {
+      die(`运维补全语料超出预算：${name}`);
+    }
+    allow.push(spec);
+    opsBytes += spec.bytes;
+  }
   const consider = (c) => {
     if (!c || allow.includes(c)) return;
     if (c.bytes > SINGLE_BUDGET_BYTES) return;
@@ -424,6 +441,7 @@ const main = async () => {
     .filter((c) => c.bytes <= SINGLE_BUDGET_BYTES)
     .sort((a, b) => a.bytes - b.bytes || a.name.localeCompare(b.name));
   for (const c of rest) consider(c);
+  total += opsBytes;
   const allowlist = allow.map((c) => c.name).sort((a, b) => a.localeCompare(b));
 
   // ---- 7. 落盘 vendor/fig-specs --------------------------------------------
@@ -434,7 +452,8 @@ const main = async () => {
     const src = path.join(specBuildRoot, name, "spec.js");
     const dest = path.join(buildDir, `${name}.js`);
     await fsp.mkdir(path.dirname(dest), { recursive: true });
-    await fsp.copyFile(src, dest);
+    if (name === "pip3" && usePipAlias) await fsp.writeFile(dest, PIP3_WRAPPER);
+    else await fsp.copyFile(src, dest);
   }
   await fsp.copyFile(path.join(specCheckout, "LICENSE"), path.join(specsVendorDir, "LICENSE"));
 
@@ -478,10 +497,12 @@ const main = async () => {
     npm: NPM_PACKAGES.map((p) => ({ name: p.name, version: p.version })),
     generatedAt: parserCommitDate,
     budget: {
-      totalBytes: TOTAL_BUDGET_BYTES,
+      totalBytes: TOTAL_BUDGET_BYTES + OPS_RESERVE_BYTES,
       singleSpecBytes: SINGLE_BUDGET_BYTES,
       source: "契约初值；单 spec 上限按首测调整（git ~400KB），见 docs/plans/fig/fig-specs-size-report.md",
     },
+    opsPriority: [...OPS_PRIORITY],
+    aliasWrappers: usePipAlias ? { pip3: "pip" } : {},
     allowlist,
     sizes,
     skipped: skipped.sort((a, b) => a.name.localeCompare(b.name)),

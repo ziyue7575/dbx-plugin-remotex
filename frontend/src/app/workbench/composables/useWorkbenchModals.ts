@@ -1,4 +1,4 @@
-import { computed, nextTick, watch, type Ref } from "vue";
+import { computed, nextTick, ref, watch, type Ref } from "vue";
 import { pickModalFocusTarget } from "../../../shared/lib/modalFocus";
 import { createGhostClickGuard } from "../../../features/completion/lib/ghostClickGuard";
 import { isCountdownActive } from "../../../features/recording/lib/recordingCountdown";
@@ -26,6 +26,9 @@ export function useWorkbenchModals(options: {
   rdpDialogOpen: ReadonlyValue<boolean>;
   rdpCertPrompt: DialogState;
   folderPickerTarget: DialogState;
+  multiUploadOpen?: Ref<boolean>;
+  relayPrompt?: DialogState;
+  closeSendToSession?: () => void;
   otpPanelOpen: Ref<boolean>;
   importPanelOpen: Ref<boolean>;
   previewOpen: ReadonlyValue<boolean>;
@@ -83,6 +86,7 @@ export function useWorkbenchModals(options: {
   closeRightPanel: () => void;
 }) {
   const {
+    multiUploadOpen = ref(false), relayPrompt = ref(null), closeSendToSession,
     localOpenConfirmOpen, telnetDialogOpen, serialDialogOpen, serialUploadDialogOpen,
     vncDialogOpen, rdpDialogOpen, rdpCertPrompt, folderPickerTarget, otpPanelOpen,
     importPanelOpen, previewOpen, pasteConfirm, pendingConfirmDialog, dropUploadPrompt,
@@ -137,6 +141,9 @@ export function useWorkbenchModals(options: {
   // 参与聚焦与 Tab 陷阱，但不参与 Esc 关闭）。按模板出现顺序排列，
   // 计数变化驱动聚焦/归还；同层互斥由交互保证。
   const modalOpenStates = computed(() => [
+    dockerPaneOpen.value,
+    multiUploadOpen.value,
+    relayPrompt.value,
     localOpenConfirmOpen.value,
     telnetDialogOpen.value,
     serialDialogOpen.value,
@@ -250,6 +257,14 @@ export function useWorkbenchModals(options: {
     // 录制倒计时优先取消（遮罩在终端区，不属于弹层体系）。
     if (isCountdownActive(recordCountdown.value)) {
       cancelRecordCountdown();
+      return;
+    }
+    if (multiUploadOpen.value) {
+      multiUploadOpen.value = false;
+      return;
+    }
+    if (relayPrompt.value) {
+      closeSendToSession?.();
       return;
     }
     if (previewOpen.value) {

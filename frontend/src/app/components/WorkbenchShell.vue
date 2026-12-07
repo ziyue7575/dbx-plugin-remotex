@@ -49,7 +49,7 @@ const {
   confirmBatchDelete, confirmChmod, confirmCommandSessionTab, confirmDelete, confirmDropUpload,
   confirmLocalTerminal, confirmRecordingClearAll, confirmRecordingDelete, confirmTransferHistoryClear, connectViaRdpDialog,
   connected, connection, connectionAuthMethodLabel, connectionId, connectionIdentity,
-  connectionInfoOpen, connectionLatency, connectionLatencyBusy, connectionLatencyFailed, connectionReadOnly,
+  connectionInfoOpen, connectionLatency, connectionLatencyBusy, connectionLatencyFailed, connectionTimings, connectionReadOnly,
   createDirectory, createNewFile, ctxSearchEnginesText, customEditorCommand,
   customEditorName, customEditorOpen, customEditorPattern, customEditorRemember, deleteHighlightRule,
   deleteQuickCommand, deleteSubmitting, deleteTarget, deleteTerminalAppearanceTheme, dismissWatchModified,
@@ -183,6 +183,7 @@ watch(
       :connection-latency="connectionLatency"
       :connection-latency-busy="connectionLatencyBusy"
       :connection-latency-failed="connectionLatencyFailed"
+      :connection-timings="connectionTimings"
       :connected="connected"
       :is-rdp-connection="isRdpConnection"
       :is-rdp-mode="isRdpMode"

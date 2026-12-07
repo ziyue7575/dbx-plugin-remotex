@@ -3,7 +3,8 @@ import type { CompletionEdit, CompletionItem, CompletionResponse } from "../lib/
 import type { SuggestionAnchor } from "../../../shared/lib/overlayPlacement";
 import { onBeforeUnmount, ref, type Ref } from "vue";
 import { CompletionController, type CompletionGeneratorChannel } from "../lib/completion/CompletionController";
-import { applyEditToText, longestCommonPrefixEdit } from "../lib/completion/core/edit";
+import { applyEditToText } from "../lib/completion/core/edit";
+import { withDescriptionOverlay } from "../lib/completion/i18n/descriptionOverlay";
 import { rankItems } from "../lib/completion/core/ranking";
 import { figCompletionSource, serializeFigManifestForWorker } from "../lib/completion/fig/figCompletionSource";
 import { GeneratorScheduler } from "../lib/completion/fig/generatorScheduler";
@@ -16,6 +17,7 @@ import { loadCompletionEngine } from "../../../shared/lib/pluginStore";
  *  fig 引擎的 CompletionController 接线（解析→防抖→guard→菜单）。 */
 export function useCompletionOverlay(options: {
   terminal: () => Terminal | undefined;
+  getLocale?: () => string;
   getPendingTerminalInput: () => string;
   commandRunning: Ref<boolean>;
   isTerminalTransferBusy: () => boolean;
@@ -60,7 +62,10 @@ export function useCompletionOverlay(options: {
   // inline worker 无 GC 兜底：工作台重挂载（webview 重建/HMR）时旧 runner 的
   // 常驻线程必须显式回收，否则每次挂载泄漏一个 worker。
   onBeforeUnmount(() => completionEngineSource.dispose());
-  const completionSource = withShellBuiltinsSource(completionEngineSource, sniffTerminalShell);
+  const completionSource = withDescriptionOverlay(
+    withShellBuiltinsSource(completionEngineSource, sniffTerminalShell),
+    () => options.getLocale?.(),
+  );
 
   // 声明式 generator 调度：目标取当前会话（ssh 优先，其次本地；串口无可执行
   // 目标 → null 即不执行），cwd 用 OSC 7/633 跟踪值（terminalCwd）。
@@ -84,6 +89,7 @@ export function useCompletionOverlay(options: {
   const completionOpen = ref(false);
   const completionItems = ref<CompletionItem[]>([]);
   const completionActiveIndex = ref(0);
+  let displayedRequestId: number | undefined;
   // generator 在途占位态（§31）：true 仅表示「无静态候选、动态候选在途」的
   // loading 浮层（零条目占位行，Tab/Enter 放行 shell）；静态候选照常先行。
   const completionLoading = ref(false);
@@ -99,6 +105,7 @@ export function useCompletionOverlay(options: {
 
   function closeCompletionMenu() {
     completionOpen.value = false;
+    displayedRequestId = undefined;
     completionItems.value = [];
     completionActiveIndex.value = 0;
     completionLoading.value = false;
@@ -128,8 +135,15 @@ export function useCompletionOverlay(options: {
       closeCompletionMenu();
       return;
     }
+    // 同一次请求合并异步结果后，按候选 ID 保留当前高亮。
+    const previous = displayedRequestId === response.requestId
+      ? completionItems.value[completionActiveIndex.value]
+      : undefined;
+    displayedRequestId = response.requestId;
     completionItems.value = items;
-    completionActiveIndex.value = 0;
+    completionActiveIndex.value = previous
+      ? Math.max(0, items.findIndex((item) => item.id === previous.id))
+      : 0;
     completionAnchor.value = readTerminalSuggestionAnchor();
     completionOpen.value = true;
     // 双浮层仲裁（#138 丝滑度 review P0-A）：worker 模式下补全响应异步到达，
@@ -161,15 +175,6 @@ export function useCompletionOverlay(options: {
       case "accept": {
         const item = items[completionActiveIndex.value];
         if (!item) return true;
-        // 批 4b（Warp prefix.rs / shell 语义）：多候选共享同一替换区间时，Tab
-        // 先补最长公共前缀并保持菜单打开（refreshCompletionMenu 按新行重算）；
-        // 无推进（已到公共边界）或区间不一致才接受高亮项。
-        const prefixEdit = longestCommonPrefixEdit(items, getPendingTerminalInput());
-        if (prefixEdit) {
-          completionController.accept({ ...item, edit: prefixEdit });
-          refreshCompletionMenu();
-          return true;
-        }
         acceptCompletionRow(item);
         return true;
       }

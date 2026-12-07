@@ -1,5 +1,7 @@
 import { computed, ref, type Ref } from "vue";
 import { isSelectableSftpEntry, filterSelectableSftpUris } from "../../lib/actions/sftpContextMenu";
+import { decideSftpRowHotkey, isTextEditingTarget } from "../../lib/actions/sftpHotkeys";
+import { useSftpHotkeys } from "./useSftpHotkeys";
 import { decideFileRowAction } from "../../lib/tree/fileRowKeydown";
 
 interface EntryLike {
@@ -91,8 +93,12 @@ export function useSftpRowSelection<TEntry extends EntryLike>(options: {
   // R3-P2-5：文件行键盘语义——Enter 打开（目录进入/文件预览）、F2 重命名、
   // Delete 删除，对齐主流文件管理器；动作决策走 fileRowKeydown 纯模块（有
   // 单测），重命名输入框内的按键已自带 .stop。
+  const { sftpHotkeys } = useSftpHotkeys();
+
   function onFileRowKeydown(event: KeyboardEvent, entry: TEntry) {
-    const action = decideFileRowAction(event.key, canWrite());
+    if (event.isComposing || isTextEditingTarget(event.target)) return;
+    const action = decideSftpRowHotkey(event, sftpHotkeys.value, canWrite())
+      ?? (event.key === "Enter" ? decideFileRowAction(event.key, canWrite()) : null);
     if (!action) return;
     event.preventDefault();
     event.stopPropagation();

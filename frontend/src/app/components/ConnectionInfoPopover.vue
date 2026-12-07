@@ -22,6 +22,7 @@ defineProps<{
   connectionLatency: number | null;
   connectionLatencyBusy: boolean;
   connectionLatencyFailed: boolean;
+  connectionTimings?: ReadonlyArray<{ name: string; tookMs: number; atMs: number }>;
   connected: boolean;
   t: (key: string, values?: Record<string, string | number>) => string;
 }>();
@@ -52,6 +53,9 @@ const emit = defineEmits<{
         <span v-if="connectionLatencyFailed && !connectionLatencyBusy" class="task-error">{{ t("connectionInfoFailed") }}</span>
         <button class="link-button" :disabled="connectionLatencyBusy || !connected" @click="emit('measure')">{{ t("connectionInfoMeasure") }}</button>
       </dd>
+      <template v-for="phase in connectionTimings" :key="`${phase.name}-${phase.atMs}`">
+        <dt>{{ phase.name }}</dt><dd class="mono">{{ phase.tookMs }} ms</dd>
+      </template>
     </dl>
     </PopoverContent>
   </Popover>

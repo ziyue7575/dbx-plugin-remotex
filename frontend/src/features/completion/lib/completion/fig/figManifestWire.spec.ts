@@ -133,10 +133,10 @@ describe("figManifestWire 编解码", () => {
     expect(labels).not.toContain("null");
   });
 
-  it("全量语料（724 commands）原始 vs wire resolve 一致，不产出 null 选项", () => {
+  it("全量语料（736 commands）原始 vs wire resolve 一致，不产出 null 选项", () => {
     const manifest = generatedManifest as unknown as FigSpecManifest;
     const names = Object.keys(manifest);
-    expect(names).toHaveLength(724);
+    expect(names).toHaveLength(736);
     const original = createFigCompletionSource({ manifest });
     const wire = createFigCompletionSource({ manifest: decodeFigManifest(encodeFigManifest(manifest)) });
     const mismatches: string[] = [];

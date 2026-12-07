@@ -463,6 +463,7 @@ const messages = {
     },
     rename: "重命名",
     download: "下载",
+    downloadTo: "下载到…",
     openFolder: "打开文件夹",
     preview: "预览",
     confirm: "确认",

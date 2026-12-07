@@ -35,6 +35,8 @@ import telnet from "./messages/supplemental/telnet";
 import x11 from "./messages/supplemental/x11";
 import startupCommands from "./messages/supplemental/startupCommands";
 import otpPanel from "./messages/supplemental/otpPanel";
+import { sftpHotkeysMessages } from "./messages/supplemental/sftpHotkeys";
+import { sftpRelayMessages } from "./messages/supplemental/sftpRelay";
 import dockerPanel from "./messages/supplemental/dockerPanel";
 import dockerMonitor from "./messages/supplemental/dockerMonitor";
 import importWizard from "./messages/supplemental/importWizard";
@@ -108,6 +110,8 @@ x11,
 startupCommands,
 otpPanel,
 dockerPanel,
+sftpRelayMessages,
+sftpHotkeysMessages,
 dockerMonitor,
 importWizard,
 serial,

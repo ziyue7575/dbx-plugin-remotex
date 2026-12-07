@@ -1,4 +1,5 @@
 import { ref, type Ref } from "vue";
+import { pluginStore } from "../../../shared/lib/pluginStore";
 import {
   clampSuggestionMaxChars,
   clampSuggestionMinChars,
@@ -409,7 +410,7 @@ export function useWorkbenchPrefs(options: {
         new Promise<{ dir: string; setDefault: boolean } | undefined>((resolve) => {
           downloadPrompt.value = {
             fileName,
-            dir: loadDownloadDir() || getLocalDownloadDir(),
+            dir: pluginStore.getItem("ssh-last-download-directory") || loadDownloadDir() || getLocalDownloadDir(),
             setDefault: false,
             resolve,
           };
@@ -420,6 +421,8 @@ export function useWorkbenchPrefs(options: {
   }
 
   function resolveDownloadPrompt(result?: { dir: string; setDefault: boolean }) {
+    const dir = result?.dir.trim();
+    if (dir) pluginStore.setItem("ssh-last-download-directory", dir);
     downloadPrompt.value?.resolve(result);
     downloadPrompt.value = null;
   }

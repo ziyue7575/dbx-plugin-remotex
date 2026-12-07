@@ -257,7 +257,7 @@ impl McpState {
         //    patterns require an explicit confirmDestructive: true on every
         //    connection (and are refused outright on read-only ones).
         let read_only = self.connection_is_read_only(arguments).await;
-        if is_write_tool(name) && read_only {
+        if read_only && (is_write_tool(name) || matches!(name, "ssh_exec" | "ssh_terminal_input")) {
             return Err(format!(
                 "Tool {name} is a write operation and the connection is read-only"
             ));

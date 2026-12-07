@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // 终端/编辑区/右侧栏工作区（T21b 自 App.vue 模板迁出，模板逐行保持原样；
 // 绑定经 `bindings` 传入，模板 ref 仍由 state 工厂持有，直接 :ref 回填）。
+import { Dialog, DialogContent, DialogTitle } from "../../shared/ui/dialog/index";
 import BatchBar from "./BatchBar.vue";
 import ContainerManagerPane from "../../features/docker/components/ContainerManagerPane.vue";
 import EditorPane from "../../features/sftp/components/EditorPane.vue";
@@ -30,13 +31,13 @@ const {
   closeDockerPane, closePane, closePaneTab, closeRightPanel, closeTerminalSplit, commitTreeRename,
   confirmBatchBarSave, confirmBookmarkSave, connected, connectionId, copySelectedEntries,
   copySelectedPaths, copyTerminalSelection, copyTextToClipboard, createPaneTab, ctxSearchEngines,
-  currentPath, pathBarDraft, deleteTarget, dismissBatchResult, dividerResizeHint, dockerPaneBasis,
-  dockerPaneOpen, dockerSplitRatio, downloadEntry,
+  currentPath, pathBarDraft, deleteTarget, dismissBatchResult, dividerResizeHint,
+  dockerPaneOpen, downloadEntry,
   editorPaneRef, editorSplitRatio, editorTabs, ensureExternalEditors, extractEntry,
   fileMenu, filteredBatchQuickCommands, focusSftpPaneOnPointerDown, folderMenuAction,
   goToPath, groupedBatchQuickCommands, hasEditorTabs, isLocalMode,
   isRdpConnection, isVncMode, killProcessRow, loadDirectory, loadHome, localRecentCommands,
-  localUiMode, locale, nudgeSplitDivider, onDividerKeydown, onDockerDividerKeydown, onDrop,
+  localUiMode, locale, nudgeSplitDivider, onDividerKeydown, onDrop,
   onEditorDividerKeydown, onFileAreaContextMenu, onFileRowKeydown, onPaneActivated, onSftpClipboardPaste,
   onSftpDragEnter, onSftpDragLeave, onSftpTreeDrop, onShellTabCwd, onShellTabOpened,
   onTerminalDragEnter, onTerminalDragLeave, onTerminalDrop, openAttributes, openBatchBarSave,
@@ -51,7 +52,7 @@ const {
   setMetricsProcessSort, sftpDragDropTarget, sftpPaneOpen, sftpSearchDraft, sftpTypeFilter,
   showFileMenu, showNotice, sidePanelMetrics, sidePanelSftp,
   sidePanelShell, splitTerminalFont, splitTerminalPane, splitTerminalTheme, startDividerDrag,
-  startDockerDividerDrag, startEditorDividerDrag, submitPathInput, t, terminal, terminalBasis,
+  startEditorDividerDrag, submitPathInput, t, terminal, terminalBasis,
   terminalHasSplit, terminalLayout, terminalMenuOpen, terminalStackRef, terminalTransferBusy,
   toggleBatchQuickPopover, toggleBatchTargetId, toggleBatchTargetsPopover, toggleBookmarksMenu, toggleDisksDensity, toggleNicsDensity,
   toggleProcessPanel, toggleQuickGroupCollapse, toggleSftpShowHidden, toggleSftpTreeNode, toggleSudoMode,
@@ -102,6 +103,8 @@ function dockerTerminalStateEvents(
   });
   return () => off?.();
 }
+const { multiUploadOpen, multiUploadFiles, multiUploadSessions, openMultiUpload, confirmMultiUpload, relayPrompt, relayTargets, relayTargetSession, relayTargetDir, relayBusy,
+  openSendToSession, closeSendToSession, confirmSendToSession } = props.bindings.sftpRelay;
 </script>
 
 <template>
@@ -349,6 +352,8 @@ function dockerTerminalStateEvents(
         @file-row-keydown="onFileRowKeydown"
         @folder-menu-action="folderMenuAction"
         @open-entry="openEntry"
+        @multi-upload="openMultiUpload"
+        @send-to-session="openSendToSession"
         @download-entry="downloadEntry"
         @refresh-sftp-folder="refreshSftpFolder"
         @ensure-external-editors="ensureExternalEditors"
@@ -367,25 +372,14 @@ function dockerTerminalStateEvents(
       />
       </section>
 
-      <!-- 容器管理底部分屏：工作台级全宽底部行，覆盖终端与 SFTP 面板下方。
-           上区（终端+SFTP）占比 = dockerSplitRatio（40-80），容器页高度取余量；
-           RDP 连接下整体不渲染；本地模式可用（本机 daemon）。 -->
-      <template v-if="dockerPaneOpen && !isRdpConnection">
-        <div
-          class="docker-divider"
-          role="separator"
-          aria-orientation="horizontal"
-          :aria-valuenow="Math.round(dockerSplitRatio)"
-          aria-valuemin="40"
-          aria-valuemax="80"
-          :title="t('dividerResizeHintHeight')"
-          tabindex="0"
-          @pointerdown="startDockerDividerDrag"
-          @keydown="onDockerDividerKeydown"
-        />
+
+
+    </section>
+  <Dialog :open="dockerPaneOpen && !isRdpConnection" @update:open="(open) => { if (!open) closeDockerPane(); }">
+    <DialogContent class="modal docker-window">
+      <DialogTitle class="sr-only">Docker</DialogTitle>
         <ContainerManagerPane
-          class="docker-pane-surface"
-          :style="dockerPaneBasis"
+          class="docker-window-pane"
           :t="t"
           :session-id="session?.sessionId"
           :connection-id="connectionId || undefined"
@@ -396,6 +390,58 @@ function dockerTerminalStateEvents(
           :terminal-state-events="dockerTerminalStateEvents"
           @close="closeDockerPane"
         />
-      </template>
-    </section>
+    </DialogContent>
+  </Dialog>
+  <Dialog v-model:open="multiUploadOpen">
+    <DialogContent class="modal small-modal">
+      <header><DialogTitle>{{ t("sftpRelay.multiUpload") }}</DialogTitle></header>
+      <input type="file" multiple :aria-label="t('upload')" @change="(event) => multiUploadFiles = Array.from((event.target as HTMLInputElement).files || [])" />
+      <fieldset>
+        <legend>{{ t("sftpRelay.targetLabel") }}</legend>
+        <label v-for="target in relayTargets" :key="target.sessionId">
+          <input v-model="multiUploadSessions" type="checkbox" :value="target.sessionId" />
+          {{ target.label }}
+        </label>
+      </fieldset>
+      <label>{{ t("sftpRelay.dirLabel") }} <input v-model="relayTargetDir" /></label>
+      <footer>
+        <button @click="multiUploadOpen = false">{{ t("cancel") }}</button>
+        <button class="primary-button" :disabled="!multiUploadFiles.length || !multiUploadSessions.length" @click="confirmMultiUpload">{{ t("confirm") }}</button>
+      </footer>
+    </DialogContent>
+  </Dialog>
+  <Dialog :open="relayPrompt !== null" @update:open="(open) => { if (!open && !relayBusy) closeSendToSession(); }">
+    <DialogContent class="modal small-modal">
+      <header><DialogTitle>{{ t("sftpRelay.title") }}</DialogTitle></header>
+      <label>
+        {{ t("sftpRelay.targetLabel") }}
+        <select v-model="relayTargetSession" :disabled="relayBusy">
+          <option v-for="target in relayTargets" :key="target.sessionId" :value="target.sessionId">{{ target.label }}</option>
+        </select>
+      </label>
+      <label>
+        {{ t("sftpRelay.dirLabel") }}
+        <input v-model="relayTargetDir" :disabled="relayBusy" />
+      </label>
+      <footer>
+        <button :disabled="relayBusy" @click="closeSendToSession">{{ t("cancel") }}</button>
+        <button class="primary-button" :disabled="relayBusy || !relayTargetSession" @click="confirmSendToSession">{{ t("confirm") }}</button>
+      </footer>
+    </DialogContent>
+  </Dialog>
 </template>
+
+<style scoped>
+.docker-window {
+  width: min(94vw, 1100px);
+  max-width: none;
+  height: min(82vh, 780px);
+  padding: 0;
+  overflow: hidden;
+}
+.docker-window-pane {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+</style>

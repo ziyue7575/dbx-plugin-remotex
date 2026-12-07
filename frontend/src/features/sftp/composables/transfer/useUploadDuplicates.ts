@@ -83,43 +83,32 @@ function askUploadDuplicate(fileName: string, path: string): Promise<"overwrite"
  * 并发批次不会互相串扰；批内「应用到全部」决策仍记在
  * uploadDuplicateBatchDecision（每批开头清空）。
  */
-async function resolveUploadDuplicateName(name: string, targetDir: string, options?: { forceAskDuplicates?: boolean }): Promise<{ name: string; proceed: boolean; prechecked?: boolean }> {
-  const sessionId = session.value?.sessionId;
+async function resolveUploadDuplicateName(name: string, targetDir: string, options?: { forceAskDuplicates?: boolean; sessionId?: string }): Promise<{ name: string; proceed: boolean; prechecked?: boolean }> {
+  const sessionId = options?.sessionId ?? session.value?.sessionId;
   if (!sessionId) return { name, proceed: true, prechecked: false };
   const targetPath = joinRemote(targetDir, name);
-  let exists = false;
-  try {
-    // sudo 车道预检换 sudo/exists（目标目录不可读时 sftp/exists 恒 false）。
-    const existsMethod = sudoUpload() ? "sudo/exists" : "sftp/exists";
-    const probe = await rpc<{ exists: boolean }>(existsMethod, { sessionId, path: targetPath });
-    exists = probe.exists === true;
-  } catch {
-    // 预检不可用时不能声称「已确认不存在」：把预检交回 uploadSource 的
-    // 常规策略（ask/rename），避免 duplicatePreCheckedAbsent 静默覆盖。
-    return { name, proceed: true, prechecked: false };
-  }
+  const sudo = !options?.sessionId && sudoUpload();
+  const existsMethod = sudo ? "sudo/exists" : "sftp/exists";
+  const probe = await rpc<{ exists: boolean }>(existsMethod, { sessionId, path: targetPath });
+  if (typeof probe.exists !== "boolean") throw new Error("SFTP did not confirm the upload target");
+  const exists = probe.exists;
   if (!exists) return { name, proceed: true, prechecked: true };
   const policy = transferDuplicateState.value;
   const forceAsk = options?.forceAskDuplicates === true;
   if (policy === "overwrite" && !forceAsk) return { name, proceed: true, prechecked: true };
   // ask（或强制询问）批量决策：首个冲突问一次；只有勾选「应用到全部」时
   // resolveUploadDuplicate 才把决策写进批次，否则本次选择只作用于本文件。
-  let decision = uploadDuplicateBatchDecision;
+  let decision = options?.sessionId ? undefined : uploadDuplicateBatchDecision;
   if ((forceAsk || policy === "ask") && decision === undefined) {
     const choice = await askUploadDuplicate(name, targetPath);
     if (!choice) return { name, proceed: false, prechecked: false };
-    decision = uploadDuplicateBatchDecision ?? choice;
+    decision = options?.sessionId ? choice : uploadDuplicateBatchDecision ?? choice;
   }
   if ((forceAsk || policy === "ask") && decision === "overwrite") return { name, proceed: true, prechecked: true };
-  // rename（或 ask/强制询问选了重命名）：后端探测不冲突新名；旧 sidecar 无该方法时
-  // 回落原名覆盖。sudo 车道带 sudo 标记（后端改走 sudo test -e 探测）。
-  try {
-    const result = await rpc<{ name: string }>("sftp/rename-unique", { sessionId, dir: targetDir, name, sudo: sudoUpload() });
-    return { name: result.name || name, proceed: true, prechecked: true };
-  } catch {
-    // 探测新名失败：交回 uploadSource 的常规策略，不再静默按原名覆盖。
-    return { name, proceed: true, prechecked: false };
-  }
+  // 仅使用后端确认的候选名，探测失败时由调用方报告上传失败。
+  const result = await rpc<{ name: string }>("sftp/rename-unique", { sessionId, dir: targetDir, name, sudo });
+  if (!result.name || result.name === name) throw new Error("SFTP did not return a different upload name");
+  return { name: result.name, proceed: true, prechecked: true };
 }
 
 /** 单文件上传的统一入口：forceAskDuplicates 时先做强制询问的预检/裁决，再

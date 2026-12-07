@@ -112,6 +112,7 @@ pub(in crate::features::mcp) fn stored_connection_from_arguments(
         // MCP drives exec channels, never the user's interactive PTY —
         // activity injection doesn't apply here.
         terminal_keepalive_secs: 0,
+        disable_auto_input: false,
         read_only: false,
         sudo_password: arguments
             .get("sudoPassword")

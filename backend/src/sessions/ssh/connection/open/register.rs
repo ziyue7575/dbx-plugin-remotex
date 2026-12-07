@@ -23,6 +23,7 @@ impl SshRuntime {
         handle: Arc<Handle<SshClient>>,
         transport_lease: Arc<SharedTransportLease>,
         inherited_orchestration: Option<SudoAuth>,
+        connection_timings: Value,
     ) -> (String, Arc<SessionEntry>, mpsc::Receiver<TerminalCommand>) {
         let mut session_id = request
             .requested_session_id
@@ -48,6 +49,7 @@ impl SshRuntime {
             connection_id: connection.id.clone(),
             workbench_id: RwLock::new(workbench_id.to_string()),
             read_only: connection.read_only,
+            connection_timings,
             connected: AtomicBool::new(true),
             files_only: false,
             created_at_secs: unix_now_secs(),
@@ -92,6 +94,7 @@ impl SshRuntime {
             connection_id: connection.id.clone(),
             workbench_id: RwLock::new(workbench_id.to_string()),
             read_only: false,
+            connection_timings: json!([]),
             connected: AtomicBool::new(true),
             files_only: true,
             created_at_secs: unix_now_secs(),
@@ -120,7 +123,7 @@ impl SshRuntime {
     /// command sender, so the loop ends as soon as the session's read loop
     /// drops its receiver.
     pub(super) fn spawn_terminal_keepalive(connection: &StoredConnection, entry: &SessionEntry) {
-        if connection.terminal_keepalive_secs > 0 {
+        if connection.terminal_keepalive_secs > 0 && !connection.disable_auto_input {
             let terminal_tx = entry.terminal_tx.clone();
             let interval_secs = connection.terminal_keepalive_secs;
             tokio::spawn(async move {
@@ -155,7 +158,7 @@ impl SshRuntime {
         connection: &StoredConnection,
         entry: &SessionEntry,
     ) {
-        if interactive_shell_session(spawn_exec, &connection.remote_command) {
+        if !connection.disable_auto_input && interactive_shell_session(spawn_exec, &connection.remote_command) {
             let hook_handle = entry.handle.clone();
             let hook_lease = entry.transport_lease.clone();
             let hook_tx = entry.terminal_tx.clone();
@@ -180,7 +183,11 @@ impl SshRuntime {
         session_id: &str,
         emitter: &PluginEmitter,
     ) {
-        if spawn_exec.is_none() && startup_commands::executes_for(&connection.remote_command) {
+        if !connection.read_only
+            && !connection.disable_auto_input
+            && spawn_exec.is_none()
+            && startup_commands::executes_for(&connection.remote_command)
+        {
             let plan = startup_commands::load_plan(&self.data_dir, &connection.id);
             if !plan.is_empty() {
                 let terminal_tx = entry.terminal_tx.clone();

@@ -15,6 +15,7 @@ import {
   Eye,
   EyeOff,
   FilePlus,
+  Files,
   FileText,
   FileUp,
   Folder,
@@ -76,6 +77,7 @@ type SftpFileMenu = { entry: SftpSanitizedEntry; selection: string[] };
 type TreePaneApi = { scrollPathToTop(path: string): Promise<boolean>; markDropTargetAt(point: { x: number; y: number }): string; resetHostDragCalibration(): void };
 
 const props = defineProps<{
+  connectionLatency?: number | null;
   t: (key: string, values?: Record<string, string | number>) => string;
   locale: string;
   connected: boolean;
@@ -174,7 +176,9 @@ const emit = defineEmits<{
   (e: "file-row-keydown", event: KeyboardEvent, entry: SftpSanitizedEntry): void;
   (e: "folder-menu-action", action: "mkdir" | "newFile" | "upload" | "uploadFolder" | "symlink", entry: SftpSanitizedEntry): void;
   (e: "open-entry", entry: SftpSanitizedEntry): void;
-  (e: "download-entry", entry: SftpSanitizedEntry, useSudo: boolean): void;
+  (e: "multi-upload"): void;
+  (e: "send-to-session", entries: ReadonlyArray<SftpSanitizedEntry>): void;
+  (e: "download-entry", entry: SftpSanitizedEntry, useSudo: boolean, chooseTarget?: boolean): void;
   (e: "refresh-sftp-folder", entry: SftpSanitizedEntry): void;
   (e: "ensure-external-editors"): void;
   (e: "open-with-system-entry", entry: SftpSanitizedEntry): void;
@@ -236,6 +240,9 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
 
 <template>
   <div class="path-toolbar">
+    <span v-if="connected && connectionLatency !== undefined" class="mono" :title="t('connectionInfoLatency')">
+      {{ connectionLatency === null ? "—" : `${Math.round(connectionLatency)} ms` }}
+    </span>
     <button class="icon-button" type="button" :title="t('folderPicker.parentDir')" :aria-label="t('folderPicker.parentDir')" :disabled="!connected || !parentPath" @click="parentPath && emit('go-to-path', parentPath)"><ArrowUp /></button>
     <button class="icon-button icon-amber" :title="t('home')" :aria-label="t('home')" :disabled="!connected" @click="emit('load-home')"><WorkbenchGlyph name="home" /></button>
     <button class="icon-button icon-cyan" :title="t('refresh')" :aria-label="t('refresh')" :disabled="!connected || loadingFiles" @click="emit('load-directory')"><WorkbenchGlyph name="refresh" :class="{ spinning: loadingFiles }" /></button>
@@ -311,6 +318,7 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
     <!-- 文件操作：粘贴 → OTP → sudo（sudo 是模式开关，固定在最右缘）。 -->
     <button class="icon-button" :title="t('sftpPaste.action')" :aria-label="t('sftpPaste.action')" :disabled="!connected || !canWrite || !sftpClipboard || pasteBusy" @click="emit('paste-clipboard')"><WorkbenchGlyph name="paste" /></button>
     <button class="icon-button icon-cyan" type="button" :title="t('upload')" :aria-label="t('upload')" :disabled="!connected || !canWrite || loadingFiles || pathBarEditing" @click="emit('folder-menu-action', 'upload', currentDirectory)"><FileUp /></button>
+    <button class="icon-button" type="button" :title="t('sftpRelay.multiUpload')" :aria-label="t('sftpRelay.multiUpload')" :disabled="!connected" @click="emit('multi-upload')"><Files /></button>
     <button v-if="folderUploadSupported" class="icon-button icon-cyan" type="button" :title="t('folderUpload.action')" :aria-label="t('folderUpload.action')" :disabled="!connected || !canWrite || loadingFiles || pathBarEditing" @click="emit('folder-menu-action', 'uploadFolder', currentDirectory)"><FolderUp /></button>
     <button class="icon-button icon-amber" type="button" :title="t('newFolder')" :aria-label="t('newFolder')" :disabled="!connected || !canWrite || loadingFiles || pathBarEditing" @click="emit('folder-menu-action', 'mkdir', currentDirectory)"><FolderPlus /></button>
     <button class="icon-button icon-amber" type="button" :title="t('sftpNewFile.action')" :aria-label="t('sftpNewFile.action')" :disabled="!connected || !canWrite || loadingFiles || pathBarEditing" @click="emit('folder-menu-action', 'newFile', currentDirectory)"><FilePlus /></button>
@@ -475,6 +483,10 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
             <ContextMenuItem v-if="isSftpDirectoryLike(fileMenu.entry)" @select="emit('go-to-path', pathFromUri(fileMenu.entry.uri))"><Folder />{{ t("openFolder") }}</ContextMenuItem>
             <ContextMenuItem v-else-if="fileMenu.entry.kind === 'file'" @select="emit('open-entry', fileMenu.entry)"><FileText />{{ t("preview") }}</ContextMenuItem>
             <ContextMenuItem v-if="fileMenu.entry.kind === 'file' || fileMenu.entry.kind === 'directory'" @select="emit('download-entry', fileMenu.entry, sudoMode && canWrite && fileMenu.entry.kind === 'file')"><Download />{{ t("download") }}</ContextMenuItem>
+            <ContextMenuItem v-if="fileMenu.entry.kind === 'file' || fileMenu.entry.kind === 'directory'" @select="emit('download-entry', fileMenu.entry, sudoMode && canWrite && fileMenu.entry.kind === 'file', true)"><Download />{{ t("downloadTo") }}</ContextMenuItem>
+            <ContextMenuItem v-if="fileMenu.entry.kind === 'file' || fileMenu.entry.kind === 'directory'" @select="emit('send-to-session', fileMenu.selection.length > 1 ? selectedEntries : [fileMenu.entry])">
+              {{ t("sftpRelay.action") }}
+            </ContextMenuItem>
             <ContextMenuItem v-if="fileMenu.entry.kind === 'directory'" :disabled="!connected || loadingFiles" @select="emit('refresh-sftp-folder', fileMenu.entry)"><RefreshCw />{{ t("refresh") }}</ContextMenuItem>
             <!-- 文件夹行右键：新建/上传落在被右键的目录内（不是面板当前目录）。 -->
             <template v-if="fileMenu.entry.kind === 'directory'">

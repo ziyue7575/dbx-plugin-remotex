@@ -55,6 +55,7 @@ const props = defineProps<{
   connectionLatency: number | null;
   connectionLatencyBusy: boolean;
   connectionLatencyFailed: boolean;
+  connectionTimings?: ReadonlyArray<{ name: string; tookMs: number; atMs: number }>;
   connected: boolean;
   isRdpConnection: boolean;
   isRdpMode: boolean;
@@ -245,6 +246,7 @@ function openForwardManager(mode: "add" | "manage") {
         :connection-latency="connectionLatency"
         :connection-latency-busy="connectionLatencyBusy"
         :connection-latency-failed="connectionLatencyFailed"
+        :connection-timings="connectionTimings"
         :connected="connected"
         :t="t"
         @update:connectionInfoOpen="(value) => { if (!value) connectionInfoOpen = false; }"

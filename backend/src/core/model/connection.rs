@@ -200,6 +200,7 @@ pub struct StoredConnection {
     /// (TMOUT, bastion keystroke audits) never fire. 0 = off; the parser
     /// clamps enabled values into 5..=3600.
     pub terminal_keepalive_secs: u64,
+    pub disable_auto_input: bool,
     pub read_only: bool,
     /// Quick Sudo orchestration: sudo password override, TOTP secret, and
     /// prompt hints. Secrets come from `connection_secrets`, tuning from

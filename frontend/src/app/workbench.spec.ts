@@ -319,7 +319,6 @@ describe("workbench localization", () => {
       "errors.localSaveTooLarge",
       "errors.localSaveUnavailable",
       "errors.permissionDenied",
-      "errors.probeOutput",
       "errors.remoteNotFound",
       "errors.sessionChanged",
       "errors.uploadAckTimeout",

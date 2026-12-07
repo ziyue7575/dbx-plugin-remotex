@@ -28,13 +28,17 @@ pub(crate) mod exec;
 mod execution;
 mod filesystem;
 mod forwarding;
+mod latency;
 mod observability;
+mod phase_clock;
+use phase_clock::{mark_current, PhaseClock};
 mod recording;
 mod session;
 mod settings;
 mod sftp_format;
 mod sftp_support;
 mod terminal_support;
+mod tcp_dial;
 #[cfg(test)]
 mod tests;
 mod transfer;

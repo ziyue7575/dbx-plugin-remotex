@@ -286,6 +286,9 @@ impl SshRuntime {
         let mut failed = 0u64;
         for session_id in &targets {
             let outcome = match sessions.get(session_id.as_str()) {
+                Some(session) if session.read_only => {
+                    Err("Batch terminal input is disabled by the read-only connection setting".to_string())
+                }
                 Some(session) => session
                     .terminal_tx
                     .try_send(TerminalCommand::Input(payload.clone()))

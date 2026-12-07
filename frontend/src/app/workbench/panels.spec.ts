@@ -77,11 +77,10 @@ describe("SFTP panel default width", () => {
 });
 
 describe("container pane surface", () => {
-  it("renders the container manager below the terminal stack", () => {
+  it("renders the container manager in a floating dialog", () => {
     expect(workspaceSource).toContain("<ContainerManagerPane");
-    expect(workspaceSource).toContain('class="docker-pane-surface"');
-    expect(workspaceSource).toContain(':style="dockerPaneBasis"');
-    expect(workspaceSource).toContain('class="docker-divider"');
+    expect(workspaceSource).toContain('class="modal docker-window"');
+    expect(workspaceSource).toContain('class="docker-window-pane"');
     expect(workspaceSource).toContain('@close="closeDockerPane"');
   });
 });

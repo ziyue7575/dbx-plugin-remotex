@@ -11,6 +11,19 @@ impl Plugin {
         emitter: &PluginEmitter,
     ) -> Result<Value, String> {
         match method {
+            "ssh/latency/probe" => {
+                if let Some(session_id) = params.get("sessionId").and_then(Value::as_str) {
+                    return self.runtime.block_on(self.ssh.probe_session_latency(session_id));
+                }
+                let ids = params.get("connectionIds")
+                    .map(|ids| serde_json::from_value::<Vec<String>>(ids.clone()))
+                    .transpose()
+                    .map_err(|error| format!("Invalid connectionIds: {error}"))?;
+                if ids.as_ref().is_some_and(|ids| ids.len() > 100) {
+                    return Err("Too many connection IDs for latency probe".to_string());
+                }
+                Ok(self.runtime.block_on(self.ssh.probe_latency(ids)))
+            }
             "ssh/session/open" => {
                 let operation_id = operation_id(&params);
                 let request: SessionOpenRequest = parse(params)?;

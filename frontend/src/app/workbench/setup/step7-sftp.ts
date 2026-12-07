@@ -1,6 +1,8 @@
 /**
  * Audit log, SFTP folder actions, workbench panels, editors, archives and SFTP actions.
  */
+import { useSftpRelay } from "../../../features/sftp/composables/transfer/useSftpRelay";
+import { normalizeBatchTargets } from "../../../features/terminal/lib/transfer/batchSend";
 import { joinRemote, pathFromUri } from "../../../features/sftp/lib/paths/sftpRemotePaths";
 import { type EditorConfig } from "../../../features/sftp/lib/editor/editorRules";
 import { useEditorOpenWith } from "../../../features/sftp/composables/editor/useEditorOpenWith";
@@ -490,7 +492,15 @@ export function installWorkbenchSftp(deps: Deps) {
 
   // 批量发送：状态/发送/跨工作台广播收口在 composables/useBatchSend。
 
+  const sftpRelay = useSftpRelay({
+    t, showNotice, showError, connected, session, currentPath, uploadSource,
+    waitForDownloadChunk, waitForDownloadReady, loadTransferConcurrency, joinRemote, pathFromUri,
+    openTransferPanel: () => late.openTransferPanel(),
+    loadBatchTargets: async () => normalizeBatchTargets((await window.dbxPlugin.invoke<{ sessions: unknown }>("ssh/sessions/list")).sessions),
+  });
+
   return {
+    sftpRelay,
     onFileAreaContextMenu, folderMenuAction, refreshSftpFolder, refreshSftpAfterUpload, togglePaneOrder, openRightPanel, closeRightPanel, toggleSftpPane,
     toggleMetricsPanel, toggleDockerPane, closeDockerPane, startDividerDrag, onDividerKeydown, nudgeSplitDivider, startDockerDividerDrag,
     onDockerDividerKeydown, nudgeDockerDivider, previewOpen, previewTitle, previewText,

@@ -300,7 +300,7 @@ export function installWorkbenchTerminal(deps: Deps) {
     t: (key, values) => late.t(key, values),
     showError,
     session, currentPath, panelSurface,
-    resolveUploadDuplicateName: (name, targetDir) => late.resolveUploadDuplicateName(name, targetDir),
+    resolveUploadDuplicateName: (name, targetDir, options) => late.resolveUploadDuplicateName(name, targetDir, options),
     joinRemote, writeU64: (...args: any[]) => late.writeU64(...args), syncPrefs,
     refreshTransferHistory: () => late.refreshTransferHistory(),
     refreshResumableUploads: () => late.refreshResumableUploads(),

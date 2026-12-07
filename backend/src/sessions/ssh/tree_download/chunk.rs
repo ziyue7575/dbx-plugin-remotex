@@ -56,6 +56,30 @@ impl SshRuntime {
                 download.next_offset
             ));
         }
+        if download.compression == CompressionMode::Gzip
+            && !download.serving_plain
+            && !download.emit_chunks
+        {
+            // 解包已把整树写入暂存目录，直接提交进度，避免再次复制同名文件。
+            let mut progress = tree.progress.lock().await;
+            let mut downloads = self
+                .downloads
+                .lock()
+                .map_err(|_| "Download registry is poisoned".to_string())?;
+            let current = downloads
+                .get_mut(task_id)
+                .ok_or("Download task was cancelled")?;
+            progress.files.clear();
+            progress.files_done = tree.file_count;
+            current.next_offset = download.size;
+            return Ok(json!({
+                "taskId": task_id,
+                "offset": offset,
+                "length": download.size - offset,
+                "eof": true,
+                "fileName": download.file_name,
+            }));
+        }
         loop {
             let step = {
                 let mut progress = tree.progress.lock().await;
