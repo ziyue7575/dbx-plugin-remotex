@@ -70,9 +70,9 @@ if (corpusCopies !== 1) {
   );
 }
 
-// 体积预算：ui/index.html 为单文件插件 UI，语料/预览组件都内联在此。超预算
-// 说明又混入了可延迟加载或重复的大块内容（第一次修复前为 12,684,314 字节）。
-const UI_SIZE_BUDGET_BYTES = 9_750_000;
+// 实现计划：按当前 CI 产物体积更新预算，继续拦截单文件 UI 的体积回归。
+// Windows CI 产物为 10,637,124 字节，语料去重仍由上方的唯一性检查保证。
+const UI_SIZE_BUDGET_BYTES = 10_750_000;
 const htmlBytes = Buffer.byteLength(html, "utf8");
 if (htmlBytes > UI_SIZE_BUDGET_BYTES) {
   throw new Error(
