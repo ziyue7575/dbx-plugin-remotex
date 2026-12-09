@@ -24,6 +24,7 @@ const emit = defineEmits<{
 }>();
 
 function label(tab: TerminalPaneTab): string {
+  if (tab.target) return tab.target.label;
   return tab.kind === "main" ? props.t("terminalTab.main") : props.t("terminalTab.index", { index: tab.labelIndex });
 }
 </script>

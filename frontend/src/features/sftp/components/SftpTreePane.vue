@@ -9,7 +9,7 @@
 import { ArrowDown, ArrowUp, ArrowUpDown } from "@lucide/vue";
 import { computed, ref, watch } from "vue";
 import type { SftpSort, SftpSortColumn } from "../lib/entries/sftpFileFilters";
-import { isSftpDirectoryLike, type SftpSanitizedEntry } from "../lib/entries/sftpEntries";
+import { NAME_COLUMN_MIN, isSftpDirectoryLike, type SftpSanitizedEntry } from "../lib/entries/sftpEntries";
 import type { SftpFileTreeNode, SftpTreeRow as TreeRow } from "../lib/tree/sftpFileTree";
 import type { SftpDetailInfo } from "../lib/actions/sftpDetails";
 import SftpTreeRow from "./SftpTreeRow.vue";
@@ -23,6 +23,9 @@ const props = withDefaults(
     rows: TreeRow[];
     mode?: "tree" | "navigation" | "listing";
     sort?: SftpSort;
+    listingNameWidth?: number | null;
+    listingColumnWidths?: Readonly<Record<"modified" | "size" | "permissions", number>>;
+    onListingColumnResize?: (column: ListingColumn, event: PointerEvent) => void;
     selectedUris: Set<string>;
     selectedPath: string;
     currentPath: string;
@@ -62,7 +65,21 @@ const emit = defineEmits<{
   (event: "drop-target-change", path: string): void;
 }>();
 
-const sortableColumns = ["name", "modified", "size"] as const;
+const listingColumns = ["name", "modified", "size", "permissions"] as const;
+type ListingColumn = typeof listingColumns[number];
+
+const listingStyle = computed(() => {
+  const widths = props.listingColumnWidths;
+  if (props.mode !== "listing" || !widths) return undefined;
+  const name = props.listingNameWidth;
+  return {
+    "--sftp-list-columns": [
+      name == null ? `minmax(${NAME_COLUMN_MIN}px, 1fr)` : `${name}px`,
+      `${widths.modified}px`, `${widths.size}px`, `${widths.permissions}px`,
+    ].join(" "),
+    "--sftp-list-min-width": `${(name ?? NAME_COLUMN_MIN) + widths.modified + widths.size + widths.permissions + 34}px`,
+  };
+});
 
 function listingSortIcon(column: SftpSortColumn) {
   if (props.sort?.column !== column) return ArrowUpDown;
@@ -295,22 +312,33 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
     class="sftp-tree-pane"
     :class="{ 'sftp-tree-pane--listing': mode === 'listing' }"
     :lang="locale || undefined"
+    :style="listingStyle"
     @dragover="mode !== 'navigation' && onTreeDragOver($event)"
     @scroll.passive="onScroll"
   >
     <div v-if="mode === 'listing'" class="sftp-list-heading">
-      <button
-        v-for="column in sortableColumns"
-        :key="column"
-        type="button"
-        :aria-pressed="sort?.column === column"
-        :title="t(column)"
-        @click="emit('sort', column)"
-      >
-        <span>{{ t(column) }}</span>
-        <component :is="listingSortIcon(column)" aria-hidden="true" />
-      </button>
-      <span>{{ t("permissions") }}</span>
+      <div v-for="column in listingColumns" :key="column" class="col-wrap">
+        <span v-if="column === 'permissions'">{{ t(column) }}</span>
+        <button
+          v-else
+          type="button"
+          :aria-pressed="sort?.column === column"
+          :title="t(column)"
+          @click="emit('sort', column)"
+        >
+          <span>{{ t(column) }}</span>
+          <component :is="listingSortIcon(column)" aria-hidden="true" />
+        </button>
+        <span
+          v-if="onListingColumnResize"
+          class="listing-column-grip"
+          role="separator"
+          aria-orientation="vertical"
+          :aria-label="t(column)"
+          @pointerdown="onListingColumnResize(column, $event)"
+          @click.stop
+        />
+      </div>
     </div>
     <div class="sftp-tree-list" :role="mode === 'listing' ? 'listbox' : 'tree'" :aria-multiselectable="mode === 'listing' ? true : undefined" :aria-label="t(mode === 'listing' ? 'name' : 'sftpSide.tree')">
       <div
@@ -434,7 +462,29 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
   white-space: nowrap;
 }
 
-.sftp-list-heading > button {
+.col-wrap {
+  position: relative;
+  min-width: 0;
+}
+.listing-column-grip {
+  position: absolute;
+  inset-block: -5px;
+  inset-inline-end: -4px;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+  border-inline-end: 1px solid var(--border);
+}
+.listing-column-grip:hover {
+  border-color: var(--primary);
+}
+:global(body.resizing-col),
+:global(body.resizing-col *) {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+
+.sftp-list-heading button {
   display: inline-flex;
   min-width: 0;
   align-items: center;
@@ -449,10 +499,10 @@ function onRowKeydown(node: SftpFileTreeNode, event: KeyboardEvent) {
   cursor: pointer;
 }
 
-.sftp-list-heading > button:hover { color: var(--foreground); }
-.sftp-list-heading > button[aria-pressed="true"] { color: var(--primary); }
-.sftp-list-heading > button:focus-visible { outline: 1px solid var(--primary); }
-.sftp-list-heading > button > svg { width: 12px; height: 12px; flex: none; }
+.sftp-list-heading button:hover { color: var(--foreground); }
+.sftp-list-heading button[aria-pressed="true"] { color: var(--primary); }
+.sftp-list-heading button:focus-visible { outline: 1px solid var(--primary); }
+.sftp-list-heading button > svg { width: 12px; height: 12px; flex: none; }
 
 /* 详情卡 Teleport 到 body：fixed 定位 + 不拦截指针，关闭由悬停/焦点/滚动驱动。
    卡片 vnode 在本组件渲染函数里创建，父级 scoped CSS 仍能命中 Teleport 内部。 */

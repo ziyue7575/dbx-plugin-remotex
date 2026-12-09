@@ -157,13 +157,17 @@ impl SshRuntime {
         spawn_exec: Option<&str>,
         connection: &StoredConnection,
         entry: &SessionEntry,
+        probe: Option<tokio::task::JoinHandle<RemoteShell>>,
     ) {
         if !connection.disable_auto_input && interactive_shell_session(spawn_exec, &connection.remote_command) {
             let hook_handle = entry.handle.clone();
             let hook_lease = entry.transport_lease.clone();
             let hook_tx = entry.terminal_tx.clone();
             tokio::spawn(async move {
-                let shell = detect_remote_shell(&hook_handle, &hook_lease).await;
+                let shell = match probe {
+                    Some(probe) => probe.await.unwrap_or(RemoteShell::Other),
+                    None => detect_remote_shell(&hook_handle, &hook_lease).await,
+                };
                 let _ = hook_tx
                     .send(TerminalCommand::InstallPromptHook { shell })
                     .await;

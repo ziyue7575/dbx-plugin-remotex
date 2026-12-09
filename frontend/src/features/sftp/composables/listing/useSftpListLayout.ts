@@ -25,7 +25,7 @@ export function useSftpListLayout(options: {
   loadDirectory: (path?: string) => Promise<void>;
   persistState: () => void;
 }) {
-  let sftpResizing: { column: SftpColumn | "name"; startX: number; startWidth: number } | null = null;
+  let sftpResizing: { column: SftpColumn | "name"; startX: number; startWidth: number; pointerId: number } | null = null;
   const { entries, sort, visibleColumns, sftpColumnWidths, sftpNameWidth, sftpSearch, sftpTypeFilter, sftpShowHidden, session, sudoMode, loadDirectory, persistState } = options;
 
 const sortedEntries = computed(() =>
@@ -127,9 +127,13 @@ function toggleColumn(column: SftpColumn) {
 // —— SFTP 列宽拖拽 ——
 // 名称列（弹性填充）从 DOM 实时宽度起算；固定列从记录宽度起算。
 function onColResizeStart(column: SftpColumn | "name", event: PointerEvent) {
+  if (sftpResizing || event.button !== 0) return;
   event.preventDefault();
   event.stopPropagation();
-  (event.target as Element).setPointerCapture?.(event.pointerId);
+  const handle = event.currentTarget as HTMLElement | null;
+  if (handle?.setPointerCapture) {
+    try { handle.setPointerCapture(event.pointerId); } catch { /* 指针已结束 */ }
+  }
   let startWidth: number;
   if (column === "name") {
     const cell = (event.target as Element).closest(".col-wrap");
@@ -137,16 +141,18 @@ function onColResizeStart(column: SftpColumn | "name", event: PointerEvent) {
   } else {
     startWidth = sftpColumnWidths[column];
   }
-  sftpResizing = { column, startX: event.clientX, startWidth };
+  sftpResizing = { column, startX: event.clientX, startWidth, pointerId: event.pointerId };
   document.body.classList.add("resizing-col");
   document.addEventListener("pointermove", onColResizeMove);
   document.addEventListener("pointerup", onColResizeEnd);
   // 拖拽被系统中断（触摸手势、组件重渲染夺走指针）时 pointerup 永不来：
   // 不收尾则 resizing 卡死、body class 与 document 监听永久残留。
   document.addEventListener("pointercancel", onColResizeEnd);
+  document.addEventListener("lostpointercapture", onColResizeEnd);
+  window.addEventListener("blur", onColResizeBlur);
 }
 function onColResizeMove(event: PointerEvent) {
-  if (!sftpResizing) return;
+  if (!sftpResizing || event.pointerId !== sftpResizing.pointerId) return;
   const delta = event.clientX - sftpResizing.startX;
   const next = Math.round(sftpResizing.startWidth + delta);
   if (sftpResizing.column === "name") {
@@ -155,13 +161,17 @@ function onColResizeMove(event: PointerEvent) {
     sftpColumnWidths[sftpResizing.column] = Math.max(COLUMN_MIN_WIDTHS[sftpResizing.column], Math.min(COLUMN_WIDTH_MAX, next));
   }
 }
-function onColResizeEnd() {
-  if (!sftpResizing) return;
+function onColResizeBlur() { onColResizeEnd(); }
+
+function onColResizeEnd(event?: PointerEvent) {
+  if (!sftpResizing || (event && event.pointerId !== sftpResizing.pointerId)) return;
   sftpResizing = null;
   document.body.classList.remove("resizing-col");
   document.removeEventListener("pointermove", onColResizeMove);
   document.removeEventListener("pointerup", onColResizeEnd);
   document.removeEventListener("pointercancel", onColResizeEnd);
+  document.removeEventListener("lostpointercapture", onColResizeEnd);
+  window.removeEventListener("blur", onColResizeBlur);
   persistState();
 }
 

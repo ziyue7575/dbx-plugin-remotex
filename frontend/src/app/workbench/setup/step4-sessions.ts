@@ -1,3 +1,4 @@
+import { terminalTabs } from "../../../features/terminal/lib/appearance/terminalLayout";
 /**
  * Output writer, command markers, clipboard, remote-desktop sessions, shell tabs and session status.
  */
@@ -305,6 +306,7 @@ export function installWorkbenchSessionIo(deps: Deps) {
     shellTabCwd,
     activePaneCwd,
     openTerminalSplit,
+    openMonitorSplits,
     splitTerminalPane,
     closeTerminalSplit,
     closePane,
@@ -331,6 +333,9 @@ export function installWorkbenchSessionIo(deps: Deps) {
 
   /** 分屏页签上报 OSC 7：记录并只在真实目录变化时驱动跟随。 */
   function onShellTabCwd(tabId: string, path: string) {
+    // 跨主机分屏的 OSC 7 不能导航当前连接的 SFTP。
+    const tab = terminalTabs(terminalLayout.value).find((entry) => entry.id === tabId);
+    if (tab?.target && tab.target.connectionId !== connectionId.value) return;
     const previous = shellTabCwd.get(tabId);
     shellTabCwd.set(tabId, path);
     // 首次上报是该页签的初始提示符；只有它本来就是活动窗格的活动页签（cwd
@@ -442,7 +447,7 @@ export function installWorkbenchSessionIo(deps: Deps) {
   const {
     sftpSearchDraft,
     clearSftpSearch,
-    sftpFiltersActive,
+    sftpFiltersActive, onColResizeStart,
   } = useSftpListLayout({
     entries, sort, visibleColumns, sftpColumnWidths, sftpNameWidth,
     sftpSearch, sftpTypeFilter, sftpShowHidden,
@@ -509,11 +514,11 @@ export function installWorkbenchSessionIo(deps: Deps) {
     isVncMode, isVncConnection, vncTarget, markVncClosed, startVncSession, closeVncSession, reconnectVncSession, sendVncInput, sendVncClipboard, pasteVncClipboard, receiveVncClipboard, handleVncFrame,
     reattachVncSession, onVncSurfaceResize, vncDesktopSize, VNC_RESOLUTION_PRESETS, vncAutoFit, vncResizing, vncCanResize, vncResolutionOpen,
     vncCustomWidth, vncCustomHeight, vncResolutionLabel, isVncResolutionActive, applyVncResolution,
-    applyVncCustomResolution, enableVncAutoFit, startVncFromConnection, terminalLayout, shellTabSessions, activeTerminalPaneId, shellTabCwd, activePaneCwd, openTerminalSplit,
+    applyVncCustomResolution, enableVncAutoFit, startVncFromConnection, terminalLayout, shellTabSessions, activeTerminalPaneId, shellTabCwd, activePaneCwd, openTerminalSplit, openMonitorSplits,
     splitTerminalPane, closeTerminalSplit, closePane, createPaneTab, activatePaneTab, closePaneTab, onShellTabOpened, resetTerminalLayout,
     canSplitTerminal, terminalHasSplit, splitTerminalFont, onShellTabCwd, onPaneActivated, syncSftpToActivePane, canOpenShellTab, sessionStatus,
     sessionPillText, terminalErrorDetail, terminalErrorFriendly, connectionIdentity, connectionAuthMethodLabel, dividerResizeHint, sftpSearchDraft,
-    clearSftpSearch, sftpFiltersActive, terminalTransferBusy, initialState, applyWorkbenchLayoutPrefs, restoreUiState, writeWorkbenchState, persistThrottle,
+    clearSftpSearch, sftpFiltersActive, onColResizeStart, terminalTransferBusy, initialState, applyWorkbenchLayoutPrefs, restoreUiState, writeWorkbenchState, persistThrottle,
     persistWorkbenchState, persistState,
   };
 }

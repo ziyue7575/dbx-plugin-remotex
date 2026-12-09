@@ -2,6 +2,8 @@
 import { decideSftpHotkey, isTextEditingTarget } from "../../features/sftp/lib/actions/sftpHotkeys";
 import { useSftpHotkeys } from "../../features/sftp/composables/actions/useSftpHotkeys";
 import { pathFromUri, parentPath } from "../../features/sftp/lib/paths/sftpRemotePaths";
+import { batchTargetLabel, normalizeBatchTargets } from "../../features/terminal/lib/transfer/batchSend";
+import type { TerminalPaneTarget } from "../../features/terminal/lib/appearance/terminalLayout";
 import { ref } from "vue";
 import { RefreshCw, X } from "@lucide/vue";
 import SftpWorkspacePanel from "./SftpWorkspacePanel.vue";
@@ -60,6 +62,8 @@ type SidePanelShell = {
 };
 
 type SidePanelMetrics = {
+  openMonitorSplits?: (targets: ReadonlyArray<TerminalPaneTarget>) => void;
+  connectionId?: string;
   connectionLatency?: number | null;
   view: ServerMetricsView;
   distroBadge: { color: string; name: string; label: string } | null;
@@ -186,6 +190,44 @@ function onSftpKeydown(event: KeyboardEvent) {
   }
 }
 
+const monitorSplitTargets = ref<TerminalPaneTarget[]>([]);
+const selectedMonitorTargets = ref<string[]>([]);
+const monitorSplitLoading = ref(false);
+const monitorSplitError = ref(false);
+
+async function loadMonitorSplitTargets(event: Event) {
+  if (!(event.currentTarget instanceof HTMLDetailsElement) || !event.currentTarget.open || monitorSplitLoading.value) return;
+  monitorSplitLoading.value = true;
+  monitorSplitError.value = false;
+  try {
+    const result = await window.dbxPlugin.invoke<{ sessions: unknown }>("ssh/sessions/list");
+    const seen = new Set([metrics.connectionId]);
+    monitorSplitTargets.value = normalizeBatchTargets(result.sessions)
+      .filter((target) => {
+        if (target.connected === false || !target.connectionId || seen.has(target.connectionId)) return false;
+        seen.add(target.connectionId);
+        return true;
+      })
+      .map((target) => ({
+        sessionId: target.sessionId,
+        connectionId: target.connectionId,
+        label: batchTargetLabel(target),
+        readOnly: target.readOnly === true,
+      }));
+    selectedMonitorTargets.value = [];
+  } catch {
+    monitorSplitTargets.value = [];
+    monitorSplitError.value = true;
+  } finally {
+    monitorSplitLoading.value = false;
+  }
+}
+
+function openSelectedMonitorSplits() {
+  metrics.openMonitorSplits?.(monitorSplitTargets.value.filter((target) => selectedMonitorTargets.value.includes(target.connectionId)));
+  selectedMonitorTargets.value = [];
+}
+
 defineExpose({ sftpPane });
 </script>
 
@@ -280,6 +322,19 @@ defineExpose({ sftpPane });
           <button class="icon-button compact" :title="t('close')" :aria-label="t('close')" @click="emit('close-panel')"><X /></button>
         </span>
       </header>
+      <details v-if="metrics.openMonitorSplits" class="monitor-split-picker" @toggle="loadMonitorSplitTargets">
+        <summary>{{ t("monitor.bulkOpenSplit") }}</summary>
+        <p v-if="monitorSplitLoading">{{ t("loading") }}</p>
+        <p v-else-if="monitorSplitError">{{ t("error") }}</p>
+        <p v-else-if="!monitorSplitTargets.length">{{ t("sftpRelay.noTargets") }}</p>
+        <template v-else>
+          <label v-for="target in monitorSplitTargets" :key="target.connectionId">
+            <input v-model="selectedMonitorTargets" type="checkbox" :value="target.connectionId" :disabled="selectedMonitorTargets.length >= 19 && !selectedMonitorTargets.includes(target.connectionId)" />
+            {{ target.label }}
+          </label>
+          <button type="button" :disabled="!selectedMonitorTargets.length" @click="openSelectedMonitorSplits">{{ t("monitor.bulkOpenSplit") }}</button>
+        </template>
+      </details>
       <ServerMetricsPanel
         :view="metrics.view"
         :t="t"
@@ -295,3 +350,17 @@ defineExpose({ sftpPane });
     </template>
   </section>
 </template>
+
+<style scoped>
+.monitor-split-picker {
+  padding: 4px 8px;
+  overflow-y: auto;
+  max-height: 35%;
+  flex-shrink: 0;
+}
+.monitor-split-picker label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+</style>

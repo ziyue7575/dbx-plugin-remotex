@@ -5,6 +5,10 @@ import { build } from "vite";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
 
+import { internDuplicateLiterals } from "./buildPlugins/internDuplicateLiterals.mjs";
+
+import { decodeTextDataUrls } from "./buildPlugins/decodeTextDataUrls.mjs";
+
 const root = path.dirname(fileURLToPath(import.meta.url));
 const temporary = path.join(root, "dist");
 const output = path.resolve(root, "../ui");
@@ -12,7 +16,7 @@ const output = path.resolve(root, "../ui");
 await build({
   root,
   configFile: false,
-  plugins: [vue(), tailwindcss()],
+  plugins: [vue(), tailwindcss(), decodeTextDataUrls(), internDuplicateLiterals()],
   base: "./",
   resolve: {
     alias: {
@@ -33,7 +37,18 @@ await build({
 let html = await fs.readFile(path.join(temporary, "index.html"), "utf8");
 const scriptMatch = html.match(/<script[^>]+src="\.\/([^"]+\.js)"[^>]*><\/script>/);
 if (!scriptMatch) throw new Error("Vite output did not contain a JavaScript entry");
-const script = await fs.readFile(path.join(temporary, scriptMatch[1]), "utf8");
+let script = await fs.readFile(path.join(temporary, scriptMatch[1]), "utf8");
+// Vite 单独输出媒体解码 worker，DBX 运行时只加载内联 HTML。
+const assetDir = path.dirname(scriptMatch[1]);
+const assets = await fs.readdir(path.join(temporary, assetDir));
+for (const asset of assets.filter((name) => /\.worker-[A-Za-z0-9_-]+\.js$/.test(name))) {
+  const reference = [`\`${asset}\``, JSON.stringify(asset), `'${asset}'`]
+    .find((literal) => script.includes(literal));
+  if (!reference) throw new Error(`Self-contained UI cannot locate worker reference: ${asset}`);
+  const worker = await fs.readFile(path.join(temporary, assetDir, asset));
+  const dataUrl = `data:text/javascript;base64,${worker.toString("base64")}`;
+  script = script.replaceAll(reference, JSON.stringify(dataUrl));
+}
 // 内联双层转义：① `</script` 防止提前闭合；② `<!--` 防止 HTML 解析器进入
 // script 注释态（highlight.js 语言定义同时含 `<!--` 与 `<script` 字面量，
 // 组合起来会让真实闭合标签失效）——`\!` 在 JS 字符串/正则中均等价 `!`，语义不变。
@@ -53,7 +68,9 @@ if (html.includes(scriptMatch[0])) {
 if (styleMatch && html.includes(styleMatch[0])) {
   throw new Error("Self-contained UI still contains the external stylesheet tag");
 }
-if ((html.match(/<script\b/gi) ?? []).length !== 1 || (html.match(/<\/script>/gi) ?? []).length !== 1) {
+// 只解析入口脚本之前的外壳，渲染器里的 HTML 模板字符串不算标签。
+const shell = html.slice(0, html.indexOf('<script type="module">'));
+if (/<script(?=[\s>])/i.test(shell) || (html.match(/<\/script>/gi) ?? []).length !== 1) {
   throw new Error("Self-contained UI contains an invalid script structure");
 }
 
@@ -70,9 +87,8 @@ if (corpusCopies !== 1) {
   );
 }
 
-// 实现计划：按当前 CI 产物体积更新预算，继续拦截单文件 UI 的体积回归。
-// Windows CI 产物为 10,637,124 字节，语料去重仍由上方的唯一性检查保证。
-const UI_SIZE_BUDGET_BYTES = 10_750_000;
+// PDF、Office 等渲染器也内联到单文件，保留总包体门限。
+const UI_SIZE_BUDGET_BYTES = 24_000_000;
 const htmlBytes = Buffer.byteLength(html, "utf8");
 if (htmlBytes > UI_SIZE_BUDGET_BYTES) {
   throw new Error(

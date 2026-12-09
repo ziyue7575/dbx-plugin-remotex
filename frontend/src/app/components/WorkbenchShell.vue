@@ -70,7 +70,7 @@ const {
   onZmodemInput, operationDialog, operationDraft, otpPanelOpen, paneDirection,
   paneOrder, panelSurface, pasteConfirm, pausedTaskIds, pendingConfirmDialog,
   previewDirty, previewDraft, previewEditable, previewEditableAllowed, previewImageUrl,
-  previewImageZoomed, previewLoading, previewMode, previewOpen, previewSaving,
+  previewImageZoomed, previewLoading, previewMode, previewDocument, previewOpen, previewSaving,
   previewSize, previewText, previewTitle, previewTruncated, profilesOpen,
   promptHintsEnabled, quickCommands, quickGroups, createQuickCommandGroup, quickImportBusy, quickMenuOpen, quickSaving,
   rdpCertPrompt, rdpCertRemaining, rdpCertRemember, rdpCustomHeight, rdpCustomWidth,
@@ -309,6 +309,7 @@ watch(
       :preview-editable-allowed="previewEditableAllowed"
       :preview-saving="previewSaving"
       :preview-mode="previewMode"
+      :preview-document="previewDocument"
       :preview-image-url="previewImageUrl"
       :preview-truncated="previewTruncated"
       :preview-dirty="previewDirty"

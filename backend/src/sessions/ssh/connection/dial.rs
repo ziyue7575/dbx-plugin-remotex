@@ -58,6 +58,7 @@ impl SshRuntime {
     ) -> Result<Handle<SshClient>, String> {
         // Match tiny-rdm: after 3 unanswered keepalive probes the connection
         // is declared dead so the workbench can reconnect.
+        let key_prefetch = KeyPrefetch::start(connection);
         let config = Arc::new(ssh_client_config(connection));
         let verifier = Arc::new(HostKeyVerifier::new(self.known_hosts_path.clone()));
         let timeout = Duration::from_secs(connection.connect_timeout_secs);
@@ -181,7 +182,7 @@ impl SshRuntime {
                 .await?;
             }
             AuthenticationMethod::PrivateKey => {
-                let key_result = authenticate_private_key_result(&mut session, connection).await?;
+                let key_result = authenticate_private_key_prefetched(&mut session, connection, key_prefetch).await?;
                 if !key_result.success() {
                     // 公钥被接受、服务器还要求 MFA（koko 的私钥 + 二次认证）：
                     // 继续答 keyboard-interactive 的验证码提问；公钥被直接
@@ -207,7 +208,7 @@ impl SshRuntime {
                 }
             }
             AuthenticationMethod::PrivateKeyPassword => {
-                let key_result = authenticate_private_key_result(&mut session, connection).await?;
+                let key_result = authenticate_private_key_prefetched(&mut session, connection, key_prefetch).await?;
                 if !key_result.success() {
                     authenticate_password_or_interactive(
                         &mut session,

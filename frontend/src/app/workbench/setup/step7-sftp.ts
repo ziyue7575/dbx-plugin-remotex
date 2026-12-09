@@ -114,7 +114,7 @@ export function installWorkbenchSftp(deps: Deps) {
   // 文件预览与保存：状态机收口在 composables/editor/useFilePreview。
   const {
     previewOpen, previewTitle, previewText, previewLoading, previewPath, previewSize,
-    previewEditable, previewDraft, previewSaving, previewMode, previewImageUrl,
+    previewEditable, previewDraft, previewSaving, previewMode, previewDocument, previewImageUrl,
     previewImageZoomed, previewTruncated, previewDirty, previewEditableAllowed, jsonPreviewState,
     openEntry, openImagePreview, closePreview, beginPreviewEdit, cancelPreviewEdit, savePreview,
     MAX_INLINE_PREVIEW_BYTES,
@@ -504,7 +504,7 @@ export function installWorkbenchSftp(deps: Deps) {
     onFileAreaContextMenu, folderMenuAction, refreshSftpFolder, refreshSftpAfterUpload, togglePaneOrder, openRightPanel, closeRightPanel, toggleSftpPane,
     toggleMetricsPanel, toggleDockerPane, closeDockerPane, startDividerDrag, onDividerKeydown, nudgeSplitDivider, startDockerDividerDrag,
     onDockerDividerKeydown, nudgeDockerDivider, previewOpen, previewTitle, previewText,
-    previewLoading, previewPath, previewSize, previewEditable, previewDraft, previewSaving, previewMode, previewImageUrl,
+    previewLoading, previewPath, previewSize, previewEditable, previewDraft, previewSaving, previewMode, previewDocument, previewImageUrl,
     previewImageZoomed, previewTruncated, previewDirty, previewEditableAllowed, jsonPreviewState, openEntry, openImagePreview, closePreview,
     beginPreviewEdit, cancelPreviewEdit, savePreview, MAX_INLINE_PREVIEW_BYTES, editorTabs, activeEditorId, hasEditorTabs, openEditorTab,
     activateEditorTab, updateEditorText, reloadEditorTab, saveEditorTab, saveActive, closeEditorTab, closeAllEditorTabs, handleEditorRename, closeEditorTabsUnder, editorPaneRef,

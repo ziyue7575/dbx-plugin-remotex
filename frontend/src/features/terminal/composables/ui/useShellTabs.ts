@@ -13,6 +13,7 @@ import {
   splitTerminalLayout,
   terminalTabs,
   type TerminalLayoutOrientation,
+  type TerminalPaneTarget,
   type TerminalLayoutNode,
 } from "../../lib/appearance/terminalLayout";
 import { randomUUID } from "../../../../shared/lib/uuid";
@@ -58,6 +59,28 @@ export function useShellTabs(options: {
     const newPaneId = randomUUID();
     const newTabId = randomUUID();
     terminalLayout.value = splitTerminalLayout(terminalLayout.value, paneId, orientation, newPaneId, newTabId);
+    void nextTick(scheduleFit);
+  }
+
+  function openMonitorSplits(targets: ReadonlyArray<TerminalPaneTarget>) {
+    if (!canSplit()) return;
+    const existing = new Set(terminalTabs(terminalLayout.value).map((tab) => tab.target?.connectionId));
+    const maxNew = Math.max(0, 20 - terminalTabs(terminalLayout.value).length);
+    const next = targets.filter((target) => {
+      if (!target.connectionId || !target.sessionId || existing.has(target.connectionId)) return false;
+      existing.add(target.connectionId);
+      return true;
+    }).slice(0, maxNew);
+    const anchors = [MAIN_TERMINAL_PANE_ID];
+    let layout = terminalLayout.value;
+    for (const [index, target] of next.entries()) {
+      const paneId = randomUUID();
+      const parent = anchors[Math.floor(index / 2)] ?? MAIN_TERMINAL_PANE_ID;
+      const orientation = index % 2 === 0 ? "row" : "column";
+      layout = splitTerminalLayout(layout, parent, orientation, paneId, randomUUID(), target);
+      anchors.push(paneId);
+    }
+    terminalLayout.value = layout;
     void nextTick(scheduleFit);
   }
 
@@ -141,6 +164,7 @@ export function useShellTabs(options: {
     shellTabCwd,
     activePaneCwd,
     openTerminalSplit,
+    openMonitorSplits,
     splitTerminalPane,
     closeTerminalSplit,
     closePane,

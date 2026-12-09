@@ -164,10 +164,11 @@ impl SshRuntime {
             };
 
         phase_clock.mark("Authentication / transport");
-        let (remote_shell, directory_tracking_supported, channel) = match self
+        let (remote_shell, directory_tracking_supported, channel, shell_probe) = match self
             .open_terminal_channel(
                 &handle,
                 &connection,
+                &transport_lease,
                 reused_transport,
                 cols,
                 rows,
@@ -194,7 +195,7 @@ impl SshRuntime {
             )
             .await;
         Self::spawn_terminal_keepalive(&connection, &entry);
-        Self::arm_prompt_hook(spawn_exec.as_deref(), &connection, &entry);
+        Self::arm_prompt_hook(spawn_exec.as_deref(), &connection, &entry, shell_probe);
         self.inject_startup_commands(
             spawn_exec.as_deref(),
             &connection,

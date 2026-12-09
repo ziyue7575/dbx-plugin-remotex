@@ -22,6 +22,7 @@ export interface SplitTerminalRendererOptions {
   getTheme: () => Record<string, unknown>;
   getFontFamily: () => string;
   getFontSize: () => number;
+  getScrollback?: () => number;
   /** 页签是否可见；切回时重新 fit 并聚焦。 */
   getActive: () => boolean;
   /** 布局变化计数：分屏/关闭让宿主搬到新槽位后重新 fit。 */
@@ -52,6 +53,10 @@ export function useSplitTerminalRenderer(options: SplitTerminalRendererOptions) 
   let disposed = false;
   let appliedTheme: Record<string, unknown> | undefined;
 
+  watch(() => options.getScrollback?.(), (scrollback) => {
+    if (terminal && scrollback !== undefined) terminal.options.scrollback = scrollback;
+  });
+
   function openTerminalLink(_event: MouseEvent, uri: string) {
     // Same hardening as the main terminal: never let the opened page navigate
     // its opener (reverse tabnabbing).
@@ -79,7 +84,7 @@ export function useSplitTerminalRenderer(options: SplitTerminalRendererOptions) 
       cursorBlink: true,
       fontFamily: options.getFontFamily(),
       fontSize: options.getFontSize(),
-      scrollback: 5_000,
+      scrollback: options.getScrollback?.() ?? 5_000,
       allowProposedApi: true,
       theme: options.getTheme() as ITheme,
     });

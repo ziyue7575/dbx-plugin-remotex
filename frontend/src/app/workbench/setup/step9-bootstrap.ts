@@ -274,6 +274,8 @@ export function installWorkbenchBootstrap(deps: Deps) {
   }));
 
   const sidePanelMetrics = computed(() => ({
+    openMonitorSplits: deps.openMonitorSplits,
+    connectionId: connectionId.value,
     connectionLatency: deps.connectionLatency.value,
     view: metricsView.value,
     distroBadge: metricsDistroBadge.value,
@@ -282,6 +284,9 @@ export function installWorkbenchBootstrap(deps: Deps) {
   }));
 
   const sidePanelSftp = computed(() => ({
+    listingNameWidth: deps.sftpNameWidth.value,
+    listingColumnWidths: deps.sftpColumnWidths,
+    onListingColumnResize: deps.onColResizeStart,
     connectionLatency: deps.connectionLatency.value,
     connected: connected.value,
     loadingFiles: loadingFiles.value,

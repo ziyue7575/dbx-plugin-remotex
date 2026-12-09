@@ -70,6 +70,7 @@ pub(super) async fn delete_directory_tree(
 pub(super) async fn scan_remote_tree(
     sftp: &Arc<AsyncMutex<SftpSession>>,
     root: &str,
+    parallel: bool,
 ) -> Result<sftp_tree::TreeScan, String> {
     let metadata = sftp
         .lock()
@@ -85,78 +86,96 @@ pub(super) async fn scan_remote_tree(
     if !metadata.is_dir() {
         return Err("Folder download needs a remote directory".to_string());
     }
-    scan_remote_tree_walk(sftp, root).await
+    scan_remote_tree_walk(sftp, root, parallel).await
 }
 
 /// 高层客户端的树遍历主体（根预检已由 [`scan_remote_tree`] 完成）。
 pub(super) async fn scan_remote_tree_walk(
     sftp: &Arc<AsyncMutex<SftpSession>>,
     root: &str,
+    parallel: bool,
 ) -> Result<sftp_tree::TreeScan, String> {
     let mut scan = sftp_tree::TreeScan::new();
     let mut pending: VecDeque<(String, String)> = VecDeque::new();
     pending.push_back((root.to_string(), String::new()));
-    while let Some((dir_remote, dir_relative)) = pending.pop_front() {
-        let entries = sftp.lock().await.read_dir(dir_remote.clone()).await;
-        let entries = match entries {
-            Ok(entries) => entries,
-            Err(error) => {
-                if dir_relative.is_empty() {
-                    return Err(sftp_error(error));
+    while !pending.is_empty() {
+        // 同一 SFTP 通道可并发处理多个目录请求，按原 BFS 顺序收口结果。
+        let count = pending.len().min(if parallel { 4 } else { 1 });
+        let batch: Vec<_> = pending.drain(..count).collect();
+        let results = {
+            let guard = sftp.lock().await;
+            let session = &*guard;
+            let batch = &batch;
+            let read = |index: usize| async move {
+                match batch.get(index) {
+                    Some((remote, _)) => Some(session.read_dir(remote.clone()).await),
+                    None => None,
                 }
-                scan.record_failure(
-                    &dir_relative,
-                    format!("directory is not readable: {}", sftp_error(error)),
-                );
-                continue;
-            }
-        };
-        for entry in entries {
-            let name = entry.file_name();
-            let child_relative = if dir_relative.is_empty() {
-                name.clone()
-            } else {
-                format!("{dir_relative}/{name}")
             };
-            match entry.file_type() {
-                FileType::Dir => {
-                    let Some(relative) = sftp_tree::sanitize_relative(&child_relative) else {
-                        scan.record_failure(
-                            &child_relative,
-                            "directory name is not usable on the local filesystem",
-                        );
-                        continue;
-                    };
-                    match scan.push_dir(&relative) {
-                        Ok(true) => pending.push_back((format!("{dir_remote}/{name}"), relative)),
-                        Ok(false) => {}
-                        Err(capacity) => return Err(capacity.to_string()),
+            let (first, second, third, fourth) = tokio::join!(read(0), read(1), read(2), read(3));
+            [first, second, third, fourth]
+        };
+        for ((dir_remote, dir_relative), entries) in batch.into_iter().zip(results.into_iter().flatten()) {
+            let entries = match entries {
+                Ok(entries) => entries,
+                Err(error) => {
+                    if dir_relative.is_empty() {
+                        return Err(sftp_error(error));
                     }
+                    scan.record_failure(
+                        &dir_relative,
+                        format!("directory is not readable: {}", sftp_error(error)),
+                    );
+                    continue;
                 }
-                FileType::File => {
-                    let Some(relative) = sftp_tree::sanitize_relative(&child_relative) else {
-                        scan.record_failure(
-                            &child_relative,
-                            "file name is not usable on the local filesystem",
-                        );
-                        continue;
-                    };
-                    let remote_child = format!("{dir_remote}/{name}");
-                    let size = match entry.metadata().size {
-                        Some(size) => size,
-                        None => {
+            };
+            for entry in entries {
+                let name = entry.file_name();
+                let child_relative = if dir_relative.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{dir_relative}/{name}")
+                };
+                match entry.file_type() {
+                    FileType::Dir => {
+                        let Some(relative) = sftp_tree::sanitize_relative(&child_relative) else {
                             scan.record_failure(
                                 &child_relative,
-                                "directory listing did not report the file size",
+                                "directory name is not usable on the local filesystem",
                             );
                             continue;
+                        };
+                        match scan.push_dir(&relative) {
+                            Ok(true) => pending.push_back((format!("{dir_remote}/{name}"), relative)),
+                            Ok(false) => {}
+                            Err(capacity) => return Err(capacity.to_string()),
                         }
-                    };
-                    if let Err(capacity) = scan.push_file(relative, remote_child, size) {
-                        return Err(capacity.to_string());
                     }
+                    FileType::File => {
+                        let Some(relative) = sftp_tree::sanitize_relative(&child_relative) else {
+                            scan.record_failure(
+                                &child_relative,
+                                "file name is not usable on the local filesystem",
+                            );
+                            continue;
+                        };
+                        let remote_child = format!("{dir_remote}/{name}");
+                        let size = match entry.metadata().size {
+                            Some(size) => size,
+                            None => {
+                                scan.record_failure(
+                                    &child_relative,
+                                    "directory listing did not report the file size",
+                                );
+                                continue;
+                            }
+                        };
+                        if let Err(capacity) = scan.push_file(relative, remote_child, size) {
+                            return Err(capacity.to_string());
+                        }
+                    }
+                    _ => scan.skip(),
                 }
-                _ => scan.skip(),
             }
         }
     }

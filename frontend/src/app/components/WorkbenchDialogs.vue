@@ -55,6 +55,7 @@ const {
   previewEditableAllowed,
   previewSaving,
   previewMode,
+  previewDocument,
   previewImageUrl,
   previewTruncated,
   previewDirty,
@@ -87,7 +88,8 @@ const {
   previewEditable: boolean;
   previewEditableAllowed: boolean;
   previewSaving: boolean;
-  previewMode: "text" | "image";
+  previewMode: "text" | "image" | "viewer";
+  previewDocument?: File;
   previewImageUrl: string;
   previewTruncated: boolean;
   previewDirty: boolean;
@@ -157,6 +159,10 @@ const previewAsyncLabels = () => ({
   failed: t("previewDialog.loadFailed"),
   retry: t("previewDialog.retry"),
 });
+const FileViewerPreview = createPreviewAsyncComponent(
+  () => import("../../features/sftp/components/FileViewerPreview.vue"),
+  previewAsyncLabels,
+);
 const TextPreview = createPreviewAsyncComponent(
   () => import("../../features/sftp/components/TextPreview.vue"),
   previewAsyncLabels,
@@ -212,6 +218,13 @@ const JsonPreviewPanel = createPreviewAsyncComponent(
         <button :title="t('close')" :aria-label="t('close')" class="icon-button" @click="emit('close-preview')"><X /></button>
       </header>
       <div v-if="previewLoading" class="empty"><Loader2 class="spinning" />{{ t("loading") }}</div>
+      <FileViewerPreview
+        v-else-if="previewMode === 'viewer' && previewDocument"
+        :source="previewDocument"
+        :file-name="previewTitle"
+        :mime="previewDocument.type"
+        :appearance="appearance"
+      />
       <div v-else-if="previewMode === 'image'" class="preview-image-stage">
         <img class="preview-image" :class="{ 'preview-image--full': previewImageZoomed }" :src="previewImageUrl" :alt="previewTitle" :title="previewImageZoomed ? t('imagePreview.zoomOut') : t('imagePreview.zoomIn')" @click="previewImageZoomed = !previewImageZoomed" />
       </div>

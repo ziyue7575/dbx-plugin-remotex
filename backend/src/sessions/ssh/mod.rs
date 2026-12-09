@@ -29,6 +29,8 @@ mod execution;
 mod filesystem;
 mod forwarding;
 mod latency;
+mod key_prefetch;
+use key_prefetch::KeyPrefetch;
 mod observability;
 mod phase_clock;
 use phase_clock::{mark_current, PhaseClock};
