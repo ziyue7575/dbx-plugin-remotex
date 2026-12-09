@@ -19,16 +19,28 @@ impl SshRuntime {
         &self,
         handle: &Arc<Handle<SshClient>>,
         connection: &StoredConnection,
+        lease: &Arc<SharedTransportLease>,
         reused_transport: bool,
         cols: u32,
         rows: u32,
         spawn_exec: Option<&str>,
-    ) -> Result<(RemoteShell, bool, TerminalChannel), String> {
+    ) -> Result<(RemoteShell, bool, TerminalChannel, Option<tokio::task::JoinHandle<RemoteShell>>), String> {
         let remote_shell = RemoteShell::Unknown;
         let directory_tracking_supported = true;
         let mut channel = open_session_channel_labeled(handle, "ssh/pty")
             .await
             .map_err(|error| channel_open_error(reused_transport, &error))?;
+        // 先为主终端保留通道，再并行探测 shell 与初始化 PTY。
+        let probe = if !connection.disable_auto_input
+            && interactive_shell_session(spawn_exec, &connection.remote_command)
+            && std::env::var_os("DBX_SSH_SERIAL_SHELL_PROBE").is_none()
+        {
+            let handle = Arc::clone(handle);
+            let lease = Arc::clone(lease);
+            Some(tokio::spawn(async move { detect_remote_shell(&handle, &lease).await }))
+        } else {
+            None
+        };
         // From here on the channel is open on the server: every failure must
         // close it explicitly (a dropped russh Channel never sends CLOSE and
         // would hold a MaxSessions slot until the connection ends).
@@ -87,6 +99,6 @@ impl SshRuntime {
             exec::close_setup_channel(&mut channel).await;
             return Err(error);
         }
-        Ok((remote_shell, directory_tracking_supported, channel))
+        Ok((remote_shell, directory_tracking_supported, channel, probe))
     }
 }

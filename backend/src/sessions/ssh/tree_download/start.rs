@@ -67,6 +67,7 @@ impl SshRuntime {
         // 整树路径字节保真；裸包通道建立失败回退高层遍历（只读，安全）。
         // auto 维持高层客户端（合法 UTF-8 服务器字节往返无损）。扫描前置
         // （压缩决策要总字节），扫描只读远端，与本地落点创建无顺序耦合。
+        let parallel_scan = !crate::core::preferences::sftp_compat_mode(&self.data_dir);
         let scan = if encoding == NameEncoding::Latin1 {
             match self.raw_sftp_client(session_id).await {
                 Ok(mut client) => scan_tree_with_raw(&mut client, &root_remote).await,
@@ -74,11 +75,11 @@ impl SshRuntime {
                     eprintln!(
                         "[dbx-plugin-sshx] raw byte tree scan unavailable, falling back: {error}"
                     );
-                    scan_remote_tree(&sftp, &root_remote).await
+                    scan_remote_tree(&sftp, &root_remote, parallel_scan).await
                 }
             }
         } else {
-            scan_remote_tree(&sftp, &root_remote).await
+            scan_remote_tree(&sftp, &root_remote, parallel_scan).await
         };
         let scan = match scan {
             Ok(scan) => scan,

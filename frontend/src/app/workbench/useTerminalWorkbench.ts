@@ -49,7 +49,7 @@ const TERMINAL_KEYS = [
   "searchSeedQuery", "searchTextOnline", "selectHistoryEntry", "sendConfirmedPaste", "sendQuickCommand",
   "sendTerminalBytes", "setHistoryPanelEnabled", "setTrzszTerminalColumns", "setWallpaperImage", "setWebglEnabled",
   "settledTerminalDimensions", "sftpError", "showNotice", "showTerminalMenu", "showTransferHistoryMenu",
-  "sniffTerminalShell", "splitTerminalFont", "splitTerminalPane", "splitTerminalTheme", "startCommandMarkerTick",
+  "openMonitorSplits", "sniffTerminalShell", "splitTerminalFont", "splitTerminalPane", "splitTerminalTheme", "startCommandMarkerTick",
   "suggestionActiveIndex", "suggestionAnchor", "suggestionItems", "suggestionMaxCharsState", "suggestionMinCharsState",
   "suggestionOpen", "suggestionPrefsAdapter", "suggestionQuery", "suggestionViewport", "suggestionsEnabledState",
   "syncSuggestionAnchorsOnSettle", "terminal", "terminalAppearance", "terminalAppearanceState", "terminalBasis",

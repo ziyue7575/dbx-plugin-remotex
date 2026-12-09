@@ -12,7 +12,15 @@ export const TERMINAL_PANE_TAB_LIMIT = 8;
 
 export type TerminalLayoutOrientation = "row" | "column";
 
+export interface TerminalPaneTarget {
+  connectionId: string;
+  sessionId: string;
+  label: string;
+  readOnly: boolean;
+}
+
 export interface TerminalPaneTab {
+  target?: TerminalPaneTarget;
   id: string;
   kind: "main" | "shell";
   /** 0 = 主终端；其余为全局递增的显示序号。 */
@@ -40,8 +48,8 @@ function createMainTab(): TerminalPaneTab {
   return { id: MAIN_TERMINAL_TAB_ID, kind: "main", labelIndex: 0 };
 }
 
-function createShellTab(id: string, labelIndex: number): TerminalPaneTab {
-  return { id, kind: "shell", labelIndex };
+function createShellTab(id: string, labelIndex: number, target?: TerminalPaneTarget): TerminalPaneTab {
+  return { id, kind: "shell", labelIndex, ...(target ? { target } : {}) };
 }
 
 export function createTerminalLayout(): TerminalPaneLeaf {
@@ -119,6 +127,7 @@ export function splitTerminalLayout(
   orientation: TerminalLayoutOrientation,
   newPaneId: string,
   newTabId: string,
+  target?: TerminalPaneTarget,
 ): TerminalLayoutNode {
   if (!findTerminalPane(node, paneId)) return node;
   const labelIndex = nextTerminalTabLabel(node);
@@ -133,7 +142,7 @@ export function splitTerminalLayout(
           kind: "pane",
           id: newPaneId,
           paneKind: "split",
-          tabs: [createShellTab(newTabId, labelIndex)],
+          tabs: [createShellTab(newTabId, labelIndex, target ?? current.tabs.find((tab) => tab.id === current.activeTabId)?.target)],
           activeTabId: newTabId,
         },
       };
@@ -156,7 +165,7 @@ export function addTerminalTab(
   const update = (current: TerminalLayoutNode): TerminalLayoutNode => {
     if (current.kind === "pane") {
       if (current.id !== paneId) return current;
-      return { ...current, tabs: [...current.tabs, createShellTab(tabId, labelIndex)], activeTabId: tabId };
+      return { ...current, tabs: [...current.tabs, createShellTab(tabId, labelIndex, pane.tabs.find((tab) => tab.id === pane.activeTabId)?.target)], activeTabId: tabId };
     }
     return { ...current, first: update(current.first), second: update(current.second) };
   };

@@ -36,6 +36,7 @@ interface Props {
   theme: Record<string, unknown>;
   fontFamily: string;
   fontSize: number;
+  scrollback?: number;
   t: (key: string, values?: Record<string, string | number>) => string;
   locale: string;
   /** false = 作为页签内容使用，不渲染窗格自己的标题栏（页签条已展示）。 */
@@ -111,6 +112,7 @@ const {
   getTheme: () => props.theme,
   getFontFamily: () => props.fontFamily,
   getFontSize: () => props.fontSize,
+  getScrollback: () => props.scrollback ?? 5_000,
   getActive: () => props.active,
   getLayoutEpoch: () => props.layoutEpoch,
   onData: (data) => routeTerminalData(data),

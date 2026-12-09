@@ -8,25 +8,39 @@ pub(crate) async fn authenticate_private_key_result(
     session: &mut Handle<SshClient>,
     connection: &StoredConnection,
 ) -> Result<AuthResult, String> {
-    let key_text = resolve_private_key_text(connection).await?;
-    // D9: passphrase_command 接入点——先用既有口令（或无口令）尝试解码；
-    // 仅当密钥确实需要口令且命令已配置时，本地执行命令取回并重试一次。
-    // 未加密密钥永远不会触发命令执行。
+    authenticate_private_key_prefetched(session, connection, None).await
+}
+
+pub(crate) async fn authenticate_private_key_prefetched(
+    session: &mut Handle<SshClient>,
+    connection: &StoredConnection,
+    prefetch: Option<KeyPrefetch>,
+) -> Result<AuthResult, String> {
     let stored_passphrase = (!connection.private_key_passphrase.is_empty())
         .then_some(connection.private_key_passphrase.as_str());
-    let decoded = match decode_secret_key(&key_text, stored_passphrase) {
-        Ok(private_key) => Ok(private_key),
-        Err(stored_error) => {
-            if stored_passphrase.is_none() && !connection.passphrase_command.is_empty() {
-                match resolve_passphrase_command(connection).await {
-                    Some(passphrase) => decode_secret_key(&key_text, Some(&passphrase)),
-                    // 命令失败：保留原始解码错误，认证链照常报错。
-                    None => Err(stored_error),
+    let prefetched = match prefetch {
+        Some(task) => task.finish().await.transpose()?,
+        None => None,
+    };
+    let (key_text, decoded) = if let Some(prefetched) = prefetched {
+        (prefetched.key_text, prefetched.decoded)
+    } else {
+        let key_text = resolve_private_key_text(connection).await?;
+        let decoded = match decode_secret_key(&key_text, stored_passphrase) {
+            Ok(private_key) => Ok(private_key),
+            Err(stored_error) => {
+                if stored_passphrase.is_none() && !connection.passphrase_command.is_empty() {
+                    match resolve_passphrase_command(connection).await {
+                        Some(passphrase) => decode_secret_key(&key_text, Some(&passphrase)),
+                        // 命令失败：保留原始解码错误，认证链照常报错。
+                        None => Err(stored_error),
+                    }
+                } else {
+                    Err(stored_error)
                 }
-            } else {
-                Err(stored_error)
             }
-        }
+        };
+        (key_text, decoded)
     };
     let private_key = decoded.map_err(|error| {
         private_key_decode_failure(&key_text, &error, stored_passphrase.is_some())

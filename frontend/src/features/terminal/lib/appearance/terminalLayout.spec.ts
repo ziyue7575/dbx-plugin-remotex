@@ -24,6 +24,17 @@ function shape(node: TerminalLayoutNode): unknown {
   return { [node.orientation]: [shape(node.first), shape(node.second)] };
 }
 
+it("keeps a monitored host as the source for its nested panes and tabs", () => {
+  const original = createTerminalLayout();
+  const target = { connectionId: "other-host", sessionId: "other-session", label: "Other", readOnly: true };
+  const split = splitTerminalLayout(original, original.id, "row", "other", "other-tab", target);
+  const nested = splitTerminalLayout(split, "other", "column", "nested", "nested-tab");
+  const withTab = addTerminalTab(nested, "other", "second-tab");
+  expect(findTerminalPane(withTab, "other")?.tabs.map((tab) => tab.target)).toEqual([target, target]);
+  expect(findTerminalPane(withTab, "nested")?.tabs[0]?.target).toEqual(target);
+  expect(findTerminalPane(withTab, original.id)?.tabs[0]?.target).toBeUndefined();
+});
+
 describe("terminalLayout", () => {
   it("starts with the main pane and its main tab", () => {
     const layout = createTerminalLayout();

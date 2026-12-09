@@ -110,6 +110,9 @@ const props = defineProps<{
   fileMenuProtected: boolean;
   sftpTreeRows: SftpTreeRow[];
   sftpSort: SftpSort;
+  listingNameWidth?: number | null;
+  listingColumnWidths?: Readonly<Record<"modified" | "size" | "permissions", number>>;
+  onListingColumnResize?: (column: "name" | "modified" | "size" | "permissions", event: PointerEvent) => void;
   toggleSftpSort: (column: SftpSortColumn) => void;
   selectedUriSet: Set<string>;
   selectedPath: string;
@@ -436,6 +439,9 @@ function setTreePane(el: Element | ComponentPublicInstance | null) {
           :ref="setTreePane"
           mode="listing"
           :sort="sftpSort"
+          :listing-name-width="listingNameWidth"
+          :listing-column-widths="listingColumnWidths"
+          :on-listing-column-resize="onListingColumnResize"
           @sort="toggleSftpSort"
           :rows="sftpTreeRows"
           :selected-uris="selectedUriSet"

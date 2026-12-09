@@ -53,6 +53,9 @@ export interface PaneProps {
   rows: SftpTreeRow[];
   mode?: "tree" | "navigation" | "listing";
   sort?: import("../lib/entries/sftpFileFilters").SftpSort;
+  listingNameWidth?: number | null;
+  listingColumnWidths?: Readonly<Record<"modified" | "size" | "permissions", number>>;
+  onListingColumnResize?: (column: "name" | "modified" | "size" | "permissions", event: PointerEvent) => void;
   selectedUris: Set<string>;
   selectedPath: string;
   currentPath: string;

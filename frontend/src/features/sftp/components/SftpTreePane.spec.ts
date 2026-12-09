@@ -49,6 +49,23 @@ describe("SftpTreePane", () => {
     wrapper.unmount();
   });
 
+  it("shares column widths with the listing and exposes a drag handle for every heading", async () => {
+    const onListingColumnResize = vi.fn();
+    const wrapper = mountPane([], {
+      mode: "listing",
+      listingNameWidth: 210,
+      listingColumnWidths: { modified: 150, size: 76, permissions: 95 },
+      onListingColumnResize,
+    });
+    expect(wrapper.get(".sftp-tree-pane").attributes("style")).toContain("210px 150px 76px 95px");
+    const grips = wrapper.findAll('[role="separator"]');
+    expect(grips.map((grip) => grip.attributes("aria-label"))).toEqual(["name", "modified", "size", "permissions"]);
+    await grips[3]!.trigger("pointerdown");
+    expect(onListingColumnResize).toHaveBeenCalledWith("permissions", expect.any(Event));
+    expect(wrapper.emitted("sort")).toBeUndefined();
+    wrapper.unmount();
+  });
+
   it("selects folders in the file listing and opens them on Enter", async () => {
     const folder = makeNode("/var", "directory");
     const wrapper = mountPane([row(folder)], { mode: "listing" });

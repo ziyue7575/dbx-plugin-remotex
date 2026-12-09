@@ -4,6 +4,7 @@ import { confirmDialog } from "../../../../shared/lib/confirmDialog";
 import { formatBytes } from "../../../../shared/lib/format";
 import { buildJsonPreview, type JsonPreviewState } from "../../lib/editor/jsonPreview";
 import { MIB } from "../../../settings/lib/settingsModel";
+import { resolvePreview } from "../../lib/editor/previewResolver";
 import { looksBinary } from "../../lib/editor/textSniff";
 
 // 列表条目的最小结构（App.vue 的 SftpEntry 为局部接口，按消费字段收敛）。
@@ -42,7 +43,9 @@ const previewSize = ref(0);
 const previewEditable = ref(false);
 const previewDraft = ref("");
 const previewSaving = ref(false);
-const previewMode = ref<"text" | "image">("text");
+const previewMode = ref<"text" | "image" | "viewer">("text");
+const previewDocument = ref<File>();
+let previewRequest = 0;
 const previewImageUrl = ref("");
 const previewImageZoomed = ref(false);
 // Baseline snapshot of the content when it was opened (or last saved); the
@@ -64,6 +67,8 @@ const jsonPreviewState = computed<JsonPreviewState>(() =>
 async function openEntry(entry: PreviewEntry) {
   if (previewOpen.value && previewDirty.value && !(await confirmDialog(t("editSave.closeConfirm")))) return;
 
+  const request = ++previewRequest;
+  previewDocument.value = undefined;
   if (entry.kind === "directory") {
     await loadDirectory(pathFromUri(entry.uri));
     return;
@@ -74,6 +79,11 @@ async function openEntry(entry: PreviewEntry) {
     return;
   }
   const size = entry.size || 0;
+  const preview = resolvePreview(entry.name);
+  if (preview.previewStrategy === "file-viewer" && preview.mime) {
+    await openDocumentPreview(entry, preview.mime, request);
+    return;
+  }
   // 已知二进制扩展名：不打开，直接提示（无需先读内容）。
   if (size > 0 && hasBinaryExtension(entry.name)) {
     showNotice(t("binaryFile.notOpen", { name: entry.name }));
@@ -150,6 +160,51 @@ async function remoteFileLooksBinary(entry: PreviewEntry) {
   }
 }
 
+async function openDocumentPreview(entry: PreviewEntry, mime: string, request: number) {
+  const sessionId = session.value?.sessionId;
+  if (!sessionId) return;
+  const size = entry.size || 0;
+  if (size > MAX_IMAGE_PREVIEW_BYTES) {
+    showNotice(t("previewDialog.truncated", { limit: formatBytes(MAX_IMAGE_PREVIEW_BYTES) }));
+    return;
+  }
+  const path = pathFromUri(entry.uri);
+  previewMode.value = "viewer";
+  previewTitle.value = entry.name;
+  previewPath.value = path;
+  previewSize.value = size;
+  previewText.value = "";
+  previewDraft.value = "";
+  previewBaseline.value = "";
+  previewEditable.value = false;
+  previewTruncated.value = false;
+  previewOpen.value = true;
+  previewLoading.value = true;
+  try {
+    const result = await (sudoMode.value
+      ? window.dbxPlugin.invoke<{ dataBase64: string; truncated?: boolean }>("sudo/readFile", {
+          sessionId, path, offset: 0, length: MAX_IMAGE_PREVIEW_BYTES,
+        })
+      : window.dbxPlugin.invoke<{ dataBase64: string; truncated?: boolean }>("sftp/read", {
+          sessionId, path, maxBytes: MAX_IMAGE_PREVIEW_BYTES,
+        }));
+    if (request !== previewRequest || session.value?.sessionId !== sessionId) return;
+    const bytes = window.dbxPlugin.decodeBase64(result.dataBase64);
+    if (result.truncated || bytes.byteLength > MAX_IMAGE_PREVIEW_BYTES || (size > 0 && bytes.byteLength < size)) {
+      previewOpen.value = false;
+      showNotice(t("previewDialog.truncated", { limit: formatBytes(MAX_IMAGE_PREVIEW_BYTES) }));
+      return;
+    }
+    previewDocument.value = new File([Uint8Array.from(bytes)], entry.name, { type: mime });
+  } catch (cause) {
+    if (request !== previewRequest) return;
+    previewOpen.value = false;
+    showError(cause);
+  } finally {
+    if (request === previewRequest) previewLoading.value = false;
+  }
+}
+
 async function openImagePreview(entry: PreviewEntry, mime: string) {
   previewMode.value = "image";
   previewTruncated.value = false;
@@ -210,6 +265,8 @@ async function confirmDiscardPreviewEdits() {
 
 async function closePreview() {
   if (!(await confirmDiscardPreviewEdits())) return;
+  previewRequest += 1;
+  previewDocument.value = undefined;
   previewOpen.value = false;
   previewEditable.value = false;
   previewDraft.value = "";
@@ -281,6 +338,7 @@ async function savePreview() {
     previewDraft,
     previewSaving,
     previewMode,
+    previewDocument,
     previewImageUrl,
     previewImageZoomed,
     previewTruncated,
