@@ -202,7 +202,7 @@ onUnmounted(() => transfer.dispose());
     <p v-else-if="transferError" class="docker-files-error" data-files-transfer-error role="alert">
       {{ t("docker.filesTransferFailed") }}: {{ transferError }}
     </p>
-    <p v-else-if="files.loading.value" class="docker-files-status" data-files-loading>
+    <p v-else-if="files.loading.value" class="docker-files-status" role="status" data-files-loading>
       <Loader2 class="spin" />
       {{ t("loading") }}
     </p>

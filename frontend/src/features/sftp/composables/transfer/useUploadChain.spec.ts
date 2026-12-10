@@ -399,6 +399,32 @@ describe("useUploadChain force-ask duplicate policy", () => {
 });
 
 describe("useUploadChain folder archive and root overwrite", () => {
+  it("uploads the pasted folder contents instead of the clipboard placeholder", async () => {
+    const invoke = vi.fn(async (method: string) => method === "sftp/exists" ? { exists: false } : {});
+    globalWindow.dbxPlugin = { invoke };
+    const { chain, uploadSource } = mountUploadChain({ session: { sessionId: "s1" }, currentPath: "/target" });
+    const file = new File(["abc"], "a.txt");
+    const readHandle = vi.fn(async () => ({
+      kind: "directory", name: "photos",
+      entries: () => [["a.txt", { kind: "file", name: "a.txt", getFile: async () => file }]],
+    }));
+    const preventDefault = vi.fn();
+
+    chain.onSftpClipboardPaste({
+      clipboardData: { files: [new File([], "photos")], items: [{ kind: "file", getAsFileSystemHandle: readHandle }] },
+      preventDefault,
+      stopPropagation: vi.fn(),
+    } as unknown as ClipboardEvent);
+
+    expect(readHandle).toHaveBeenCalledOnce();
+    expect(preventDefault).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(invoke.mock.calls.some(([method]) => method === "sftp/extract")).toBe(true));
+    expect(uploadSource).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/^\.sshx-upload-photos-/), expect.any(Number), expect.any(Function),
+      undefined, "/target", expect.objectContaining({ displayName: "photos", displayFolder: true }),
+    );
+  });
+
   it("uses the archive lane for a one-file folder, extracts remotely, and refreshes the target", async () => {
     const invoke = vi.fn(async (method: string, _params?: unknown) => {
       if (method === "sftp/exists") return { exists: false };

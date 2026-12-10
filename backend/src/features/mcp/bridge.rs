@@ -2,14 +2,22 @@
 
 use super::*;
 
+pub(super) fn saved_selector_without_inline_connection(arguments: &Value) -> bool {
+    ["connectionId", "connectionName"].iter().any(|key| {
+        arguments
+            .get(*key)
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty())
+    }) && stored_connection_from_arguments(arguments).is_err()
+}
+
 impl McpState {
     /// L1 stdio bridge fallback decision: `Ok(Some((connection_id,
     /// arguments)))` when the call must be forwarded through the DBX app
     /// bridge, `Ok(None)` when the local path owns the call (registered
     /// reference, no connection reference, local-only tool, runInTerminal
-    /// routing, or a name the bridge list cannot resolve — the inline path
-    /// then raises its own guidance error), `Err` for an actionable
-    /// disambiguation failure from the bridge list.
+    /// routing or complete inline credentials), `Err` when the bridge list
+    /// can report an unresolved or ambiguous saved connection name.
     pub(super) async fn bridge_forward_plan(
         &self,
         name: &str,
@@ -47,18 +55,35 @@ impl McpState {
         // the selector to an id before forwarding.
         match self.registered_connection_by_ref(arguments).await {
             Ok(Some(_)) | Err(_) => Ok(None),
-            Ok(None) => match self.resolve_connection_via_bridge(arguments).await {
-                Ok(id) => {
-                    let mut forwarded = arguments.clone();
-                    if let Some(map) = forwarded.as_object_mut() {
-                        map.insert("connectionId".to_string(), json!(id.clone()));
+            Ok(None) => {
+                let Ok(entries) = app_bridge::list_plugin_connections().await else {
+                    return Ok(None);
+                };
+                match resolve_connection_in_bridge_list(&entries, arguments) {
+                    Ok(id) => {
+                        let mut forwarded = arguments.clone();
+                        if let Some(map) = forwarded.as_object_mut() {
+                            map.insert("connectionId".to_string(), json!(id.clone()));
+                            // App 会校验 id 与名称，转发时沿用 App 返回的正式名称。
+                            if map.contains_key("connectionName") {
+                                let saved_name = entries
+                                    .iter()
+                                    .find(|entry| {
+                                        entry.get("id").and_then(Value::as_str) == Some(id.as_str())
+                                    })
+                                    .and_then(|entry| entry.get("name").and_then(Value::as_str));
+                                if let Some(saved_name) = saved_name {
+                                    map.insert("connectionName".to_string(), json!(saved_name.trim()));
+                                }
+                            }
+                        }
+                        Ok(Some((id, forwarded)))
                     }
-                    Ok(Some((id, forwarded)))
+                    // App 已返回列表时保留名称无匹配或重名的诊断。
+                    Err(error) if saved_selector_without_inline_connection(arguments) => Err(error),
+                    Err(_) => Ok(None),
                 }
-                // Bridge list unavailable or selector not found: fall
-                // through so the inline path reports the normal guidance.
-                Err(_) => Ok(None),
-            },
+            }
         }
     }
 

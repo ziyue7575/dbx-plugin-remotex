@@ -85,6 +85,8 @@ export function useDockerContainers(options: UseDockerContainersOptions = {}) {
       }
       return "ssh";
     }
+    // 指定了 SSH 连接时，缺少其会话就等待连接恢复，避免访问其他引擎。
+    if (readConnectionId()) throw new Error("No active SSH session for this Docker panel");
     if (mode.value === "ssh" && sessionId.value) return "ssh";
     try {
       const response = await rpc<{ sessions: unknown }>("ssh/sessions/list");
@@ -131,22 +133,26 @@ export function useDockerContainers(options: UseDockerContainersOptions = {}) {
   const listError = ref("");
   const pollPaused = ref(false);
 
+  let disposed = false;
   let pollTimer: ReturnType<typeof setInterval> | undefined;
   let consecutiveFailures = 0;
   /** 上一轮列表签名（同签名不替换数组，避免每 10s 重渲染整个面板）。 */
   let lastListSignature = "";
 
   async function refresh(): Promise<void> {
-    if (loading.value) return;
-    await resolveMode();
+    if (disposed || loading.value) return;
     loading.value = true;
     try {
+      await resolveMode();
+      if (disposed) return;
+      const params = dockerParams();
       const payload = dockerListPayload(
         await runDockerChannel(
           dockerChannelKey(sessionId.value, readConnectionId()),
-          () => rpc<unknown>("docker/list", dockerParams(), { timeoutMs: LIST_TIMEOUT_MS }),
+          () => rpc<unknown>("docker/list", params, { timeoutMs: LIST_TIMEOUT_MS }),
         ),
       );
+      if (disposed) return;
       // 轮询结果与上轮一致时复用旧数组：列表/详情的整个子树不做无谓重渲染。
       // 签名带上连接键：切换连接后即使容器行相同也必须重新下发（选中规则会重置）。
       const connectionKeyForList = `${sessionId.value}|${readConnectionId()}`;
@@ -161,6 +167,7 @@ export function useDockerContainers(options: UseDockerContainersOptions = {}) {
       consecutiveFailures = 0;
       pollPaused.value = false;
     } catch (cause) {
+      if (disposed) return;
       consecutiveFailures += 1;
       listError.value = cause instanceof Error ? cause.message : String(cause);
       if (consecutiveFailures >= POLL_MAX_FAILURES) stopPolling();
@@ -171,7 +178,7 @@ export function useDockerContainers(options: UseDockerContainersOptions = {}) {
 
   function startPolling(): void {
     stopPolling();
-    if (documentHidden()) return;
+    if (disposed || documentHidden()) return;
     pollTimer = setInterval(() => void refresh(), POLL_MS);
   }
 
@@ -208,6 +215,7 @@ export function useDockerContainers(options: UseDockerContainersOptions = {}) {
   });
 
   onUnmounted(() => {
+    disposed = true;
     offVisibility();
     stopPolling();
   });
@@ -231,9 +239,10 @@ export function useDockerContainers(options: UseDockerContainersOptions = {}) {
   }
 
   async function runAction(dispatch: DockerActionDispatch): Promise<void> {
-    await resolveMode();
     busyContainerId.value = dispatch.id;
     try {
+      await resolveMode();
+      if (disposed) return;
       await rpc<{ success: boolean; output: string }>(
         "docker/action",
         dockerParams({ containerId: dispatch.id, action: dispatch.action }),

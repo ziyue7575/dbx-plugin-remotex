@@ -7,6 +7,7 @@ mod prompt_evidence;
 mod pty;
 mod reader;
 mod register;
+mod terminal_batch;
 
 impl SshRuntime {
     /// Opens the PTY-free transport used by the remote-desktop file transfer

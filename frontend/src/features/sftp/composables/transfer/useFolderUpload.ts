@@ -6,11 +6,22 @@ import { createTarChunkSource, folderArchiveName, shouldFolderArchive } from "..
 import { runTransfers } from "../../../transfers/lib/transferQueue";
 import { rpc } from "../../../../shared/lib/rpc";
 
-interface FolderUploadEntry {
+export interface FolderUploadEntry {
   name: string;
   relativePath: string;
   size: number;
   readChunk: (offset: number, length: number) => Promise<Uint8Array>;
+}
+
+/** 将拖拽或粘贴读取的文件转换为文件夹上传条目。 */
+export function folderEntryFromFile(entry: { file: File; relativePath: string }): FolderUploadEntry {
+  const file = entry.file;
+  return {
+    name: file.name,
+    relativePath: entry.relativePath,
+    size: file.size,
+    readChunk: (offset: number, length: number) => file.slice(offset, offset + length).arrayBuffer().then((buffer) => new Uint8Array(buffer)),
+  };
 }
 
 /** 上传源形状：与本包 useUploadChain 选项的 uploadSource 同构（此处按消费

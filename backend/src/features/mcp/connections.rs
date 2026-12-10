@@ -149,18 +149,6 @@ impl McpState {
         })
     }
 
-    /// stdio connection resolution: reads the bridge list (no app wake-up —
-    /// a down bridge simply fails the resolution and the call degrades) and
-    /// applies the same exact-name / unique-endpoint rules as the lifecycle
-    /// registry.
-    pub(super) async fn resolve_connection_via_bridge(
-        &self,
-        arguments: &Value,
-    ) -> Result<String, String> {
-        let entries = app_bridge::list_plugin_connections().await?;
-        resolve_connection_in_bridge_list(&entries, arguments)
-    }
-
     /// `ssh_list_connections`: saved-connection discovery for stdio agents.
     /// The bridge list comes first (metadata only — the app never returns
     /// credentials), merged with this session's lifecycle registry

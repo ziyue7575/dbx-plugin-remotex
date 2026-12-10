@@ -9,7 +9,7 @@
 // 状态/轮询/动作在 composables/useDockerContainers，纯逻辑在 lib/dockerPanelModel，
 // 三个 UI 块在 DockerEnginePopover / DockerRowMenu / DockerConfirmDialog。
 import { computed, onScopeDispose, onUnmounted, ref, watch } from "vue";
-import { ChevronDown, Loader2, RefreshCw, X } from "@lucide/vue";
+import { ChevronDown, Loader2, RefreshCw } from "@lucide/vue";
 import type { DockerEngineSettings } from "../lib/dockerEngine";
 import type { DockerActionName } from "../lib/dockerActions";
 import {
@@ -45,8 +45,6 @@ const emit = defineEmits<{
   (e: "logs", container: DockerContainer): void;
   /** 行菜单「Files」：打开该容器的文件详情。 */
   (e: "files", container: DockerContainer): void;
-  /** 页头 X：关闭整个容器管理分屏（详情收起由详情页头的 X 负责）。 */
-  (e: "close"): void;
 }>();
 
 const {
@@ -265,6 +263,7 @@ const running = (container: DockerContainer): boolean => isDockerContainerRunnin
         class="icon-button compact container-refresh"
         :title="props.t('docker.refresh')"
         :aria-label="props.t('docker.refresh')"
+        :disabled="loading"
         @click="refreshList"
       >
         <Loader2 v-if="loading" class="spinning" />
@@ -279,15 +278,6 @@ const running = (container: DockerContainer): boolean => isDockerContainerRunnin
         @toggle="toggleEngineSettings"
         @apply="applyEngineSettings"
       />
-      <button
-        type="button"
-        class="icon-button compact container-manager-close"
-        :title="props.t('docker.close')"
-        :aria-label="props.t('docker.close')"
-        @click="emit('close')"
-      >
-        <X />
-      </button>
     </header>
 
     <p v-if="pollPaused" class="docker-hint docker-hint-warn">{{ props.t("docker.pollStopped") }}</p>
@@ -299,7 +289,10 @@ const running = (container: DockerContainer): boolean => isDockerContainerRunnin
     </p>
 
     <!-- 加载中 -->
-    <p v-if="loading && available === null" class="docker-empty"><Loader2 class="spinning" />{{ props.t("docker.loading") }}</p>
+    <p v-if="loading && available === null" class="docker-empty" role="status">
+      <Loader2 class="spinning" aria-hidden="true" />
+      {{ props.t("docker.loading") }}
+    </p>
 
     <!-- Docker 不可用：弱化空态，按探针结果解释原因（本机 daemon 拒绝走本地文案） -->
     <div v-else-if="available === false" class="docker-empty">
@@ -373,7 +366,7 @@ const running = (container: DockerContainer): boolean => isDockerContainerRunnin
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  /* 容器查询基准：超窄列（拖窄或分屏）里优先保住刷新/引擎/关闭按钮。 */
+  /* 容器查询基准：窄列优先显示刷新和引擎设置。 */
   container-type: inline-size;
 }
 

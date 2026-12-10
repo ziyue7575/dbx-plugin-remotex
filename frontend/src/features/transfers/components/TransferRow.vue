@@ -127,7 +127,11 @@ const detailTitle = computed(() =>
         <button v-if="row.canPause" type="button" class="icon-button" :title="t(row.paused ? 'transferResume' : 'transferPause')" :aria-label="t(row.paused ? 'transferResume' : 'transferPause')" @click="emit('pause')"><Play v-if="row.paused" /><Pause v-else /></button>
         <button v-if="row.canCancel" type="button" class="icon-button is-danger" :title="t('cancel')" :aria-label="t('cancel')" @click="emit('cancel')"><X /></button>
       </div>
-      <span class="transfer-row-line" :class="statusClass" :style="{ width: `${row.percent}%` }" />
+      <span
+        class="transfer-row-line"
+        :class="[statusClass, { 'is-indeterminate': row.percent === undefined }]"
+        :style="row.percent === undefined ? undefined : { width: row.percent + '%' }"
+      />
     </div>
 
     <div v-if="expanded" class="transfer-detail">
@@ -291,6 +295,14 @@ const detailTitle = computed(() =>
   background: var(--tone-blue);
   transition: width 320ms cubic-bezier(0.4, 0, 0.2, 1);
 }
+/* 无法量化的本地阶段使用往返指示，避免进度线停在 0%。 */
+.transfer-row-line.is-indeterminate {
+  width: 24%;
+  animation: transfer-row-indeterminate 1.2s ease-in-out infinite alternate;
+}
+@keyframes transfer-row-indeterminate {
+  to { transform: translateX(315%); }
+}
 /* 已完成的行只需要一个“收尾”提示：细线 + 低饱和，避免整列 100% 绿条抢走
    进行中任务的注意力（进度线的主语是运行中的传输）。 */
 .transfer-row-line.is-completed {
@@ -350,7 +362,7 @@ const detailTitle = computed(() =>
 }
 @media (prefers-reduced-motion: reduce) {
   .transfer-row.is-running .transfer-row-dot { animation: none; }
-  .transfer-row-line { transition: none; }
+  .transfer-row-line { transition: none; animation: none; }
 }
 @media (max-width: 340px) {
   .transfer-detail { margin-left: 0; }

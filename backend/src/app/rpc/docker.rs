@@ -254,6 +254,10 @@ impl Plugin {
                     if settings.get("quickSudo").and_then(Value::as_bool) != Some(true) {
                         return Err("Quick Sudo is disabled for this connection".to_string());
                     }
+                    // 按固定的 Docker 命令匹配白名单，监督脚本仍由插件生成。
+                    let approval = format!("{} logs -f --tail {tail} {container_id}", engine.cli);
+                    self.runtime
+                        .block_on(self.ssh.ensure_sudo_allowed(session_id, &approval))?;
                 }
                 // POSIX remotes get a watchdog supervisor so a stopped stream's
                 // `docker logs -f` child dies even when the server never forwards

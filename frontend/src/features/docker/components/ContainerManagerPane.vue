@@ -5,13 +5,14 @@
 // 行菜单以日志重开（行点击带 explicit 标记），轮询/刷新只更新已打开的快照。
 // 分栏线可拖拽或方向键调整。本组件只持有选中容器、活动页签、首轮自动打开
 // 标记与分栏宽度；列表（轮询/动作/引擎设置）与详情（页头/页签/日志、文件与
-// 终端页）各自自治。分屏不再单占一行标题：关闭入口在列表页头，日志/文件/
+// 终端页）各自自治。整个面板的关闭按钮位于右上角，日志/文件/
 // 终端页签与容器名称同排。
 //
 // props 契约：t / sessionId / connectionId / canWrite，以及可选的工作台终端
 // 主题/字体与 docker/terminal/state 订阅（原样下传详情页，容器终端消费）。
 // sessionId 缺省时列表回落本机 daemon（与容器面板既有语义一致）。
 import { computed, onUnmounted, ref, watch } from "vue";
+import { X } from "@lucide/vue";
 import type { ContainerTerminalStateEvent } from "../composables/useContainerTerminal";
 import type { DockerContainer } from "../lib/dockerPanelModel";
 import ContainerListPane from "./ContainerListPane.vue";
@@ -95,7 +96,7 @@ function openDetail(container: DockerContainer, tab: "logs" | "files"): void {
   autoOpened.value = true;
 }
 
-/** 详情页头 X：只收起详情，不关闭整个分屏（整个分屏的 X 在列表页头）。 */
+/** 详情栏的关闭按钮只收起详情。 */
 function closeDetail(): void {
   selected.value = undefined;
 }
@@ -151,17 +152,26 @@ watch([() => props.sessionId, () => props.connectionId], () => {
 </script>
 
 <template>
-  <section class="container-manager-pane" :aria-label="t('docker.toolbarTitle')">
+  <section class="container-manager-pane" :class="{ 'has-detail': detailOpen }" :aria-label="t('docker.toolbarTitle')">
+    <button
+      type="button"
+      class="icon-button container-manager-close"
+      :title="t('docker.close')"
+      :aria-label="t('docker.close')"
+      @click="emit('close')"
+    >
+      <X />
+    </button>
     <div ref="bodyRef" class="container-manager-body">
       <div class="container-manager-list" :style="{ flexBasis: detailOpen ? `${listWidth}%` : '100%' }">
         <ContainerListPane
+          :key="JSON.stringify([connectionId, sessionId])"
           :t="t"
           :session-id="sessionId"
           :connection-id="connectionId"
           @select="select"
           @logs="openDetail($event, 'logs')"
           @files="openDetail($event, 'files')"
-          @close="emit('close')"
         />
       </div>
       <template v-if="selected">
@@ -199,12 +209,23 @@ watch([() => props.sessionId, () => props.connectionId], () => {
 
 <style scoped>
 .container-manager-pane {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
   background: var(--background);
+}
+
+/* 整窗关闭键独占右上角。右侧页头给按钮预留相同宽度。 */
+.container-manager-close {
+  position: absolute;
+  z-index: 2;
+  inset-block-start: 4px;
+  inset-inline-end: 6px;
+  width: 26px;
+  height: 26px;
 }
 
 .container-manager-body {

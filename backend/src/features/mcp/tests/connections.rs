@@ -710,6 +710,10 @@ fn resolve_connection_in_bridge_list_matches_name_and_endpoint() {
         resolve_connection_in_bridge_list(&entries, &json!({ "connectionName": "DB" })).unwrap(),
         "c"
     );
+    assert_eq!(
+        resolve_connection_in_bridge_list(&entries, &json!({ "connectionName": "db" })).unwrap(),
+        "c"
+    );
     let error = resolve_connection_in_bridge_list(&entries, &json!({ "connectionName": "Web" }))
         .unwrap_err();
     assert!(

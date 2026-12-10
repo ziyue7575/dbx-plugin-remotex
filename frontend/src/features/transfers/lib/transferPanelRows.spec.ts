@@ -40,6 +40,14 @@ function input(overrides: Partial<BuildTransferRowsInput> = {}): BuildTransferRo
 }
 
 describe("transfer panel rows", () => {
+  it("shows an indeterminate line during local preparation and restores determinate progress after it", () => {
+    const row = (phase: TransferTask["phase"]) => buildTransferRows(input({ transferList: [liveTask({ phase })] }))[0];
+    for (const phase of ["staging", "compressing", "decompressing", "ready"] as const) {
+      expect(row(phase).percent).toBeUndefined();
+    }
+    expect(row("uploading").percent).toBe(50);
+  });
+
   it("formats compact timestamps and rejects missing values", () => {
     expect(formatTransferStamp(new Date(2026, 8, 30, 9, 52).getTime())).toBe("09-30 09:52");
     expect(formatTransferStamp(undefined)).toBe("");

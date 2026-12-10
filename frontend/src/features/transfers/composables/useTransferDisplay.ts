@@ -5,6 +5,10 @@ import { type TransferTask } from "../lib/transferQueue";
  * （压缩任务各阶段事件自带分母，切换自然衔接）。 */
 const INDETERMINATE_BAR_PHASES: ReadonlySet<string> = new Set(["staging", "compressing", "decompressing", "ready"]);
 
+export function transferIsIndeterminate(task: TransferTask): boolean {
+  return task.phase !== undefined && INDETERMINATE_BAR_PHASES.has(task.phase);
+}
+
 /** 传输卡片展示助手（纯函数，无状态）：百分比/进度条值/阶段字节数/tooltip。 */
 export function useTransferDisplay() {
   function transferPercent(task: TransferTask) {
@@ -12,7 +16,7 @@ export function useTransferDisplay() {
   }
 
   function transferBarValue(task: TransferTask): number | undefined {
-    return task.phase !== undefined && INDETERMINATE_BAR_PHASES.has(task.phase) ? undefined : transferPercent(task);
+    return transferIsIndeterminate(task) ? undefined : transferPercent(task);
   }
 
   /** staging/compressing 行展示的字节数：本地阶段计数（spool 缓存/压缩输入）；
