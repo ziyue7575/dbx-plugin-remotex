@@ -43,7 +43,7 @@ const host = draftField("host");
         <Settings />
       </button>
     </PopoverAnchor>
-    <PopoverContent class="popover docker-engine-popover" align="end" :side-offset="5">
+    <PopoverContent class="popover docker-engine-popover z-[90]" align="end" :side-offset="5">
       <h3>{{ props.t("docker.engineSettings") }}</h3>
       <label class="docker-engine-field">
         <span>{{ props.t("docker.engineCli") }}</span>

@@ -4,6 +4,9 @@ import { ref } from "vue";
 import { useWorkbenchPanels } from "./composables/useWorkbenchPanels";
 import { useLayoutState } from "./state/useLayoutState";
 import workspaceSource from "../components/WorkbenchWorkspace.vue?raw";
+import dockerRowMenuSource from "../../features/docker/components/DockerRowMenu.vue?raw";
+import dockerEngineSource from "../../features/docker/components/DockerEnginePopover.vue?raw";
+import dockerConfirmSource from "../../features/docker/components/DockerConfirmDialog.vue?raw";
 import type { SshWorkbenchPaneOrder } from "../lib/workbenchLayout";
 
 function options() {
@@ -82,5 +85,12 @@ describe("container pane surface", () => {
     expect(workspaceSource).toContain('class="modal docker-window"');
     expect(workspaceSource).toContain('class="docker-window-pane"');
     expect(workspaceSource).toContain('@close="closeDockerPane"');
+    expect(workspaceSource).toMatch(/:global\(\.modal\.docker-window\)\s*\{[^}]*width: 80vw;[^}]*height: 80vh;/);
+  });
+
+  it("keeps Docker menus and confirmation dialogs above the panel", () => {
+    expect(dockerRowMenuSource).toContain('class="docker-row-menu z-[90]');
+    expect(dockerEngineSource).toContain('class="popover docker-engine-popover z-[90]"');
+    expect(dockerConfirmSource).toContain('overlay-class="z-[100]" portal-class="z-[100]"');
   });
 });

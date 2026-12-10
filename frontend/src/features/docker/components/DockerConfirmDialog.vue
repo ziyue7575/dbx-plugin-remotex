@@ -21,7 +21,7 @@ const emit = defineEmits<{
 
 <template>
   <Dialog :open="!!props.target" @update:open="(open: boolean) => { if (!open) emit('resolve', false); }">
-    <DialogContent class="docker-dialog" @escape-key-down.prevent>
+    <DialogContent class="docker-dialog" overlay-class="z-[100]" portal-class="z-[100]" @escape-key-down.prevent>
       <div class="docker-dialog-header">
         <DialogTitle>
           {{ props.target ? props.t("docker.confirmTitle", { action: props.t(ACTION_LABEL_KEYS[props.target.action]) }) : "" }}
