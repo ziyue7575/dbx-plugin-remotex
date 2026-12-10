@@ -5,12 +5,7 @@ import { canAcceptTerminalDrop, canAcceptFileDrop, dragLeftPane } from "../../..
 import { rpcAvailable, RpcUnavailableError } from "../../../../shared/lib/rpc";
 
 /** 文件夹管线条目（与 useFolderUpload 的入参结构同构）。 */
-interface FolderUploadEntry {
-  name: string;
-  relativePath: string;
-  size: number;
-  readChunk: (offset: number, length: number) => Promise<Uint8Array>;
-}
+import { folderEntryFromFile, type FolderUploadEntry } from "./useFolderUpload";
 
 // 宿主桥 filedrop 条目（relativePath 为可选增量：宿主遍历目录后附带，
 // 旧宿主不带——插件前向兼容，见 handleHostFileDrop）。
@@ -146,17 +141,6 @@ function onDrop(event: DragEvent, targetDir?: string) {
     const files = Array.from(event.dataTransfer?.files || []);
     if (files.length) await uploadLocalFiles(files, targetDir, { forceAskDuplicates: true });
   })().catch(showError);
-}
-
-/** 拖拽遍历结果 → 文件夹管线条目（readChunk 从 File 分片读）。 */
-function folderEntryFromFile(entry: { file: File; relativePath: string }): FolderUploadEntry {
-  const file = entry.file;
-  return {
-    name: file.name,
-    relativePath: entry.relativePath,
-    size: file.size,
-    readChunk: (offset: number, length: number) => file.slice(offset, offset + length).arrayBuffer().then((buffer) => new Uint8Array(buffer)),
-  };
 }
 
 function onSftpDragEnter(event: DragEvent) {

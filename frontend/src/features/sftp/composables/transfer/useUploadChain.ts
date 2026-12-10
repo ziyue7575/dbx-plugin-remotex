@@ -1,4 +1,5 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch, type Ref } from "vue";
+import { collectClipboardHandleReads, scanClipboardHandles } from "../../lib/tree/clipboardEntries";
 import { filesFromClipboard } from "../../../../shared/lib/clipboardFiles";
 import { displayPathToWire } from "../../lib/entries/sftpName";
 import { normalizeDropTargetDir, resolveDropTargetDir } from "../../../terminal/lib/behavior/terminalInteraction";
@@ -7,7 +8,7 @@ import { createFileBatchCard, type FileBatchCardState } from "../../../transfers
 import { X } from "@lucide/vue";
 import { rpcAvailable } from "../../../../shared/lib/rpc";
 import { useUploadDuplicates } from "./useUploadDuplicates";
-import { useFolderUpload } from "./useFolderUpload";
+import { folderEntryFromFile, useFolderUpload } from "./useFolderUpload";
 import { useHostFileDrag } from "./useHostFileDrag";
 
 /** 上传链（大功能聚合）：fileTransfer 选择器 → 原生回退 → 本地/文件夹/
@@ -275,11 +276,24 @@ const {
  */
 function onSftpClipboardPaste(event: ClipboardEvent) {
   if (!connected.value || !canWrite.value) return;
-  const files = filesFromClipboard(event.clipboardData);
-  if (!files.length) return;
+  const data = event.clipboardData;
+  // 在剪贴板事件有效期间同步读取句柄和文件，并记住此时的目标目录。
+  const reads = collectClipboardHandleReads(data?.items);
+  const files = filesFromClipboard(data);
+  if (!reads?.length && !files.length) return;
+  const targetDir = currentPath.value;
+  const targetSessionId = session.value?.sessionId;
   event.preventDefault();
   event.stopPropagation();
-  void uploadLocalFiles(files).catch(showError);
+  void (async () => {
+    const scan = reads?.length ? await scanClipboardHandles(reads) : undefined;
+    if (!connected.value || !canWrite.value || session.value?.sessionId !== targetSessionId) return;
+    if (scan?.directories) {
+      await uploadFolderFiles(scan.entries.map(folderEntryFromFile), targetDir);
+    } else if (files.length) {
+      await uploadLocalFiles(files, targetDir);
+    }
+  })().catch(showError);
 }
 
 function onUploadInput(event: Event) {

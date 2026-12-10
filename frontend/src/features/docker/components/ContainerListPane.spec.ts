@@ -46,6 +46,21 @@ function mountList() {
 }
 
 describe("container list selection", () => {
+  it("does not query another engine when the bound SSH session is missing", async () => {
+    const invoke = vi.fn();
+    vi.stubGlobal("dbxPlugin", { invoke });
+    const wrapper = mount(ContainerListPane, {
+      props: { t: (key: string) => key, connectionId: "bound-connection" },
+    });
+    try {
+      await flushPromises();
+      expect(invoke).not.toHaveBeenCalled();
+      expect(wrapper.text()).toContain("docker.listFailed");
+    } finally {
+      wrapper.unmount();
+    }
+  });
+
   it("selects the first running container after the first load", async () => {
     stubHost([
       { id: "db111", name: "db", state: "exited", image: "postgres:16", status: "Exited (0) 2 minutes ago" },

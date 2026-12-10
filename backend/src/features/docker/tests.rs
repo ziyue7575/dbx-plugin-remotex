@@ -111,6 +111,15 @@ fn legacy_state_derives_from_status_text() {
 }
 
 #[test]
+fn legacy_marker_inside_a_container_name_does_not_split_the_row() {
+    let name = format!("worker-{PS_LEGACY_MARKER}-1");
+    let output = format!(
+        "DBXDOCKER_PROBE\ndocker-found\ndaemon-ok\nDBXDOCKER_PS\nd4a7c9f1e2b3\t{name}\tnginx:1.27\trunning\tUp 3 hours\t\t2026-09-01 08:15:04 +0000 UTC\n"
+    );
+    assert_eq!(list_payload(&output)["containers"][0]["name"], name);
+}
+
+#[test]
 fn modern_rows_win_over_and_mix_with_legacy_section() {
     let modern = "d4a7c9f1e2b3\tweb-nginx\tnginx:1.27\trunning\tUp 3 hours\t0.0.0.0:8080->80/tcp\t2026-09-01 08:15:04 +0000 UTC";
     let legacy = "9f8e7d6c5b4a\tcache\tredis:7\tExited (0)\t\t2026-09-18 21:30:00 +0000 UTC";

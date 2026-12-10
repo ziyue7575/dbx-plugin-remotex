@@ -11,6 +11,43 @@ use crate::core::time::{unix_now_ms, unix_now_secs};
 
 use super::prompt_evidence::{classify_startup_output, StartupEvidence, EVIDENCE_WINDOW};
 use super::pty::TerminalChannel;
+use super::terminal_batch::{TerminalOutputBatch, BATCH_DELAY, MAX_BATCH_BYTES};
+
+struct TerminalOutput<'a> {
+    channel: &'a str,
+    replay: &'a Arc<AsyncMutex<ReplayBuffer>>,
+    emitter: &'a PluginEmitter,
+    batch: TerminalOutputBatch,
+}
+
+impl TerminalOutput<'_> {
+    async fn push(&mut self, stream: TerminalStream, data: Vec<u8>) {
+        if stream == TerminalStream::State {
+            self.flush().await;
+            self.publish(stream, data).await;
+            return;
+        }
+        for frame in self.batch.push(stream, data, tokio::time::Instant::now()) {
+            self.publish(frame.stream, frame.data).await;
+        }
+    }
+
+    async fn flush(&mut self) {
+        if let Some(frame) = self.batch.flush() {
+            self.publish(frame.stream, frame.data).await;
+        }
+    }
+
+    async fn flush_due(&mut self) {
+        if let Some(frame) = self.batch.poll(tokio::time::Instant::now()) {
+            self.publish(frame.stream, frame.data).await;
+        }
+    }
+
+    async fn publish(&self, stream: TerminalStream, data: Vec<u8>) {
+        publish_terminal(self.channel, stream, data, self.replay, self.emitter).await;
+    }
+}
 
 /// Lazily decodes one stdout frame for the text observers. The cell makes the
 /// trigger engine, auto-sudo and agent capture share a single decode, and the
@@ -64,6 +101,12 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
         // Every published chunk rides this one channel name: formatting it per
         // frame would allocate a string on the hottest terminal-output path.
         let terminal_channel = format!("ssh/terminal/out/{task_id}");
+        let mut output = TerminalOutput {
+            channel: &terminal_channel,
+            replay: &replay,
+            emitter: &emitter,
+            batch: TerminalOutputBatch::new(MAX_BATCH_BYTES, BATCH_DELAY),
+        };
         let mut directory_filter = DirectoryHandshakeFilter::default();
         let mut directory_tracking_enabled = false;
         let hook_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -84,7 +127,15 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
         // 只有 stdout 进文本观察链（stderr 直喂 recorder 原始字节）。
         let mut stdout_utf8_carry: Vec<u8> = Vec::new();
         loop {
+            // 先处理已到期的数据，避免持续可读的 SSH 通道推迟发送。
+            output.flush_due().await;
+            let deadline = output.batch.deadline();
             tokio::select! {
+                _ = async {
+                    if let Some(at) = deadline {
+                        tokio::time::sleep_until(at).await;
+                    }
+                }, if deadline.is_some() => output.flush_due().await,
                 _ = directory_timeout.tick() => {
                     if hook_waiting {
                         let now = tokio::time::Instant::now();
@@ -105,24 +156,19 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                         // 参与 ZMODEM 触发检测（#90）。字节照常发布，检测器
                         // 只产出事件边沿。
                         if zmodem_detector.feed(&data, unix_now_ms()) {
+                            output.flush().await;
                             let _ = emitter.event(
                                 "ssh/zmodem",
                                 json!({ "sessionId": task_id, "kind": "zrqinit" }),
                             );
                         }
                         if !data.is_empty() {
-                            publish_terminal(&terminal_channel, TerminalStream::Stdout, data, &replay, &emitter).await;
+                            output.push(TerminalStream::Stdout, data).await;
                         }
                     }
                     if directory_filter.take_failed() {
                         directory_tracking_enabled = false;
-                        publish_terminal(
-                            &terminal_channel,
-                            TerminalStream::State,
-                            b"directory-tracking-unavailable".to_vec(),
-                            &replay,
-                            &emitter,
-                        ).await;
+                        output.push(TerminalStream::State, b"directory-tracking-unavailable".to_vec()).await;
                     }
                     // 推迟的 OTP 应答：TOTP 窗口滚动后自动补答（并发同靶
                     // sudo 提示撞重放保护时的排队语义）。先取值再写通道，
@@ -171,13 +217,7 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                             continue;
                         }
                         if remote_shell == RemoteShell::Other || menu_seen {
-                            publish_terminal(
-                                &terminal_channel,
-                                TerminalStream::State,
-                                b"directory-tracking-unavailable".to_vec(),
-                                &replay,
-                                &emitter,
-                            ).await;
+                            output.push(TerminalStream::State, b"directory-tracking-unavailable".to_vec()).await;
                             continue;
                         }
                         if directory_tracking_enabled {
@@ -186,13 +226,7 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                         hook_waiting = false;
                         directory_tracking_enabled = true;
                         directory_filter.begin(directory_tracking_marker(&directory_marker_id));
-                        publish_terminal(
-                            &terminal_channel,
-                            TerminalStream::Stdout,
-                            b"\r\x1b[2K".to_vec(),
-                            &replay,
-                            &emitter,
-                        ).await;
+                        output.push(TerminalStream::Stdout, b"\r\x1b[2K".to_vec()).await;
                         let script = directory_tracking_script(&directory_marker_id, remote_shell);
                         if channel.data(script.as_bytes()).await.is_err() { break; }
                     }
@@ -206,6 +240,7 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                         }
                     }
                     Some(TerminalCommand::Close) | None => {
+                        output.flush().await;
                         // A terminal tab close must also end the remote shell:
                         // some sshd builds keep counting the channel until the
                         // child exits, and an interactive shell ignores TERM.
@@ -381,6 +416,7 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                     let zmodem_detected =
                         stream == TerminalStream::Stdout && zmodem_detector.feed(&data, unix_now_ms());
                     if zmodem_detected {
+                        output.flush().await;
                         let _ = emitter.event(
                             "ssh/zmodem",
                             json!({ "sessionId": task_id, "kind": "zrqinit" }),
@@ -397,17 +433,11 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                                 }
                             }
                         }
-                        publish_terminal(&terminal_channel, stream, data, &replay, &emitter).await;
+                        output.push(stream, data).await;
                     }
                     if directory_filter.take_failed() {
                         directory_tracking_enabled = false;
-                        publish_terminal(
-                            &terminal_channel,
-                            TerminalStream::State,
-                            b"directory-tracking-unavailable".to_vec(),
-                            &replay,
-                            &emitter,
-                        ).await;
+                        output.push(TerminalStream::State, b"directory-tracking-unavailable".to_vec()).await;
                     }
                 }
             }
@@ -423,14 +453,7 @@ pub(super) fn spawn_read_loop(state: ReadLoop) {
                 }
             }
         }
-        publish_terminal(
-            &terminal_channel,
-            TerminalStream::State,
-            b"ssh-transport-disconnected".to_vec(),
-            &replay,
-            &emitter,
-        )
-        .await;
+        output.push(TerminalStream::State, b"ssh-transport-disconnected".to_vec()).await;
         // Capture before the registry entry is dropped so cleanup can still
         // attribute failed transfer rows to the saved connection.
         let connection_id = entry.connection_id.clone();

@@ -139,7 +139,8 @@ pub(in crate::features::mcp) fn resolve_connection_in_bridge_list(
 ) -> Result<String, String> {
     let name = non_empty_argument(arguments, "connectionName");
     let endpoint = endpoint_selector(arguments);
-    let mut hits: Vec<(&str, &str)> = Vec::new();
+    let mut hits = Vec::new();
+    let mut folded_hits = Vec::new();
     for entry in entries {
         let entry_name = entry.get("name").and_then(Value::as_str).map(str::trim);
         let entry_host = entry.get("host").and_then(Value::as_str).unwrap_or("");
@@ -150,18 +151,28 @@ pub(in crate::features::mcp) fn resolve_connection_in_bridge_list(
             .filter(|value| *value > 0)
             .unwrap_or(22);
         let entry_username = entry.get("username").and_then(Value::as_str).unwrap_or("");
-        let name_matches = name.is_none_or(|wanted| entry_name == Some(wanted));
         let endpoint_matches = endpoint.is_none_or(|selector| {
             entry_host.trim().eq_ignore_ascii_case(selector.host)
                 && entry_port == selector.port
                 && entry_username == selector.username
         });
-        if name_matches && endpoint_matches {
-            if let Some(id) = entry.get("id").and_then(Value::as_str) {
-                hits.push((id, entry_host));
-            }
+        if !endpoint_matches {
+            continue;
+        }
+        let Some(id) = entry.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if name.is_none_or(|wanted| entry_name == Some(wanted)) {
+            hits.push((id, entry_host));
+        } else if name
+            .zip(entry_name)
+            .is_some_and(|(wanted, actual)| actual.eq_ignore_ascii_case(wanted))
+        {
+            folded_hits.push((id, entry_host));
         }
     }
+    // 精确匹配优先；仅在没有精确命中时忽略大小写。
+    let hits = if hits.is_empty() { folded_hits } else { hits };
     let selector = name
         .map(|value| format!("connection name '{value}'"))
         .or_else(|| endpoint.as_ref().map(endpoint_selector_label))

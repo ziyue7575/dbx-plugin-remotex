@@ -442,6 +442,20 @@ const { multiUploadOpen, multiUploadFiles, multiUploadSessions, openMultiUpload,
   padding: 0;
   overflow: hidden;
 }
+/* 恢复 Docker 页头的紧凑布局，给整窗关闭按钮留出右侧空间。 */
+:global(.modal.docker-window :is(.container-list-head, .container-detail-head)) {
+  min-height: 34px;
+  gap: 6px;
+  padding-inline: 6px;
+}
+:global(.modal.docker-window :is(.container-manager-pane:not(.has-detail) .container-list-head, .container-detail-head)) {
+  padding-inline-end: 38px;
+}
+/* 刷新、引擎设置和详情关闭键随各自页头排列。 */
+:global(.modal.docker-window :is(.container-list-head, .container-detail-head) > .icon-button) {
+  position: static;
+  flex-shrink: 0;
+}
 .docker-window-pane {
   width: 100%;
   height: 100%;

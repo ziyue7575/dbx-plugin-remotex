@@ -2,6 +2,7 @@
 // 展示行，供筛选条与 TransferRow 复用。不依赖 Vue，便于单测排序/去重/计数。
 import type { TransferHistoryEntry } from "./transferHistory";
 import type { ResumableUploadTask } from "./transferResume";
+import { transferIsIndeterminate } from "../composables/useTransferDisplay";
 import type { TransferTask } from "./transferQueue";
 
 export type TransferFilterKey = "all" | "upload" | "download" | "paused" | "completed";
@@ -17,7 +18,7 @@ export interface TransferRowView {
   fileName: string;
   direction: "upload" | "download";
   status: TransferRowStatus;
-  percent: number;
+  percent: number | undefined;
   sizeLabel: string;
   detailLabel: string;
   speedLabel?: string;
@@ -81,7 +82,9 @@ export function formatTransferStamp(ms?: number): string {
 function liveRow(task: TransferTask, input: BuildTransferRowsInput): TransferRowView {
   const paused = input.pausedTaskIds.has(task.taskId);
   const status = task.status;
-  const percent = status === "completed" ? 100 : clampPercent(input.transferPercent(task));
+  const percent = status === "completed" ? 100
+    : status === "running" && transferIsIndeterminate(task) ? undefined
+    : clampPercent(input.transferPercent(task));
   const speed = input.speeds[task.taskId];
   return {
     key: `live:${task.taskId}`,

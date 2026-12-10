@@ -150,13 +150,16 @@ pub fn list_payload(output: &str) -> Value {
     let available = probe.docker_found && probe.daemon_ok;
     let needs_sudo = probe.docker_found && !probe.daemon_ok;
     let section = marker_section(output, "DBXDOCKER_PS", None);
-    let (modern, legacy) = match section.find(PS_LEGACY_MARKER) {
-        Some(index) => (
-            &section[..index],
-            Some(&section[index + PS_LEGACY_MARKER.len()..]),
-        ),
-        None => (section, None),
-    };
+    // 只认可独占一行的标记，避免容器名称或镜像名称让解析器误切换格式。
+    let mut offset = 0;
+    let split = section.split_inclusive('\n').find_map(|line| {
+        let start = offset;
+        offset += line.len();
+        (line.trim() == PS_LEGACY_MARKER).then_some((start, offset))
+    });
+    let (modern, legacy) = split.map_or((section, None), |(start, end)| {
+        (&section[..start], Some(&section[end..]))
+    });
     let mut containers = parse_ps_section(modern);
     if let Some(legacy_section) = legacy {
         containers.extend(parse_ps_section_legacy(legacy_section));

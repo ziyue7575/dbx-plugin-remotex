@@ -355,16 +355,18 @@ impl McpState {
             if let Some((connection_id, forwarded)) =
                 self.bridge_forward_plan(name, arguments).await?
             {
-                if let Ok(result) = self
-                    .forward_tool_via_bridge(name, &connection_id, &forwarded)
-                    .await
-                {
-                    return Ok(result);
+                match self.forward_tool_via_bridge(name, &connection_id, &forwarded).await {
+                    Ok(result) => return Ok(result),
+                    // 区分 App 已经拒绝的调用与未到达 App 的请求。
+                    Err(error)
+                        if error.starts_with("DBX app bridge returned HTTP ")
+                            && !error.starts_with("DBX app bridge returned HTTP 404:")
+                            && saved_selector_without_inline_connection(arguments) =>
+                    {
+                        return Err(error);
+                    }
+                    Err(_) => {}
                 }
-                // Bridge unreachable or refused (app down, unwakeable, older
-                // app): fall through to the inline path so the original
-                // guidance error — now carrying the self-heal hints — is
-                // what the caller sees.
             }
         }
         let text = self.run_tool(name, arguments, emitter).await?;
