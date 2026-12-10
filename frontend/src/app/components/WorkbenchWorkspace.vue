@@ -432,10 +432,13 @@ const { multiUploadOpen, multiUploadFiles, multiUploadSessions, openMultiUpload,
 </template>
 
 <style scoped>
-.docker-window {
-  width: min(94vw, 1100px);
+/* DialogContent 经 Portal 渲染，直接匹配传给内容节点的类。 */
+:global(.modal.docker-window) {
+  box-sizing: border-box;
+  width: 80vw;
+  height: 80vh;
   max-width: none;
-  height: min(82vh, 780px);
+  max-height: none;
   padding: 0;
   overflow: hidden;
 }

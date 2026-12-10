@@ -57,7 +57,7 @@ function onOpenAutoFocus(event: Event): void {
       </button>
     </PopoverAnchor>
     <PopoverContent
-      class="docker-row-menu w-auto gap-1 p-1"
+      class="docker-row-menu z-[90] w-auto gap-1 p-1"
       align="end"
       :side-offset="4"
       @open-auto-focus="onOpenAutoFocus"
