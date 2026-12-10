@@ -1,7 +1,7 @@
-//! RDP 子模块测试：原 rdp_session.rs tests 整体迁入，经 mod.rs 的
-//! pub(crate) use 再导出保持原有可见性与断言不变。
+//! RDP 子模块测试：原 rdp_session.rs tests 整体迁入，经 mod.rs 的pub(crate) use 再导出保持原有可见性与断言不变。
 #![cfg(test)]
 use super::*;
+use crate::core::time::unix_now_secs;
 use dbx_plugin_sdk::PluginEmitter;
 use ironrdp::input::{
     Database as IronRdpInputDatabase, MouseButton as IronRdpMouseButton,
@@ -16,11 +16,10 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64};
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Duration;
-
-use crate::core::time::unix_now_secs;
-
+mod compression;
 mod file_clipboard;
 mod lifecycle;
+mod wire;
 
 // —— 配置归一化 ————————————————————————————————————————————
 
@@ -431,7 +430,6 @@ fn replay_framebuffer_composites_incremental_patches_into_one_full_desktop() {
     framebuffer
         .apply_patch(&[0x0000_00ff, 0x00ff_ffff], 4, 2, 2, 1, 2, 1)
         .expect("second incremental patch");
-
     let frame = framebuffer.full_frame(42).expect("full replay frame");
     assert_eq!(&frame[0..8], &42_u64.to_le_bytes());
     assert_eq!(
@@ -988,23 +986,6 @@ fn cert_key_is_case_insensitive() {
 
 // —— B6：start 请求脱敏 + wire 身份上界 ————————————————————————
 
-#[test]
-fn start_request_debug_redacts_the_password() {
-    let request: RdpStartRequest = serde_json::from_value(serde_json::json!({
-        "workbenchId": "w1", "host": "rdp.local", "username": "admin",
-        "password": "hunter2"
-    }))
-    .expect("parse");
-    let rendered = format!("{request:?}");
-    assert!(rendered.contains("<set>"), "{rendered}");
-    assert!(!rendered.contains("hunter2"), "{rendered}");
-    let request: RdpStartRequest = serde_json::from_value(serde_json::json!({
-        "workbenchId": "w1", "host": "rdp.local", "username": "admin"
-    }))
-    .expect("parse");
-    assert!(format!("{request:?}").contains("None"));
-}
-
 #[tokio::test]
 async fn start_rejects_oversized_wire_identities() {
     let runtime = RdpSessionRuntime::new();
@@ -1020,9 +1001,11 @@ async fn start_rejects_oversized_wire_identities() {
         width: None,
         height: None,
         use_nla: None,
+        autologon: None,
         certificate_policy: None,
         clipboard: None,
         reconnect_attempts: None,
+        compress_frames: None,
     };
     // host 256 字节（含 1 字节 trim 后仍超）。
     let error = runtime
@@ -1081,8 +1064,10 @@ fn test_session_entry(
         width: AtomicU16::new(1280),
         height: AtomicU16::new(800),
         use_nla: true,
+        autologon: true,
         cert_policy: CertPolicy::Prompt,
         clipboard_enabled: true,
+        compress_frames: AtomicBool::new(false),
         reconnect_attempts: DEFAULT_RECONNECT_ATTEMPTS,
         created_at_secs: unix_now_secs(),
         generation: Arc::new(AtomicU64::new(0)),
@@ -1109,9 +1094,11 @@ fn idempotent_start_request(workbench_id: &str, host: &str) -> RdpStartRequest {
         width: None,
         height: None,
         use_nla: None,
+        autologon: None,
         certificate_policy: None,
         clipboard: None,
         reconnect_attempts: None,
+        compress_frames: None,
     }
 }
 
@@ -1190,7 +1177,7 @@ fn vendored_sspi_marks_ntlmv1_and_lm_as_unsupported() {
 
 #[test]
 fn client_build_encodes_the_package_version() {
-    assert_eq!(client_build(), 101); // 0.1.1 → 0*10000 + 1*100 + 1
+    assert_eq!(client_build(), 107); // 0.1.7 → 0*10000 + 1*100 + 7
 }
 
 #[test]

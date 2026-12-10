@@ -7,6 +7,7 @@ import {
   TERMINAL_RECONNECT_DELAYS,
 } from "../../terminal/lib/behavior/terminalReconnect";
 import { classifyConnectError, connectErrorKey } from "../lib/connectError";
+import { cacheConnectionProtocol } from "../lib/connectionProtocolCache";
 import { decideConnectRetry, isDuplicatedTransportUnavailableError } from "../lib/connectRetry";
 import {
   createSessionTransportReuseState,
@@ -144,6 +145,7 @@ async function resolveStoredConnectionProtocol(connectionId: string, bootRestore
       const result = await window.dbxPlugin.invoke<{ protocol?: string; shell?: string; cwd?: string; env?: Array<{ name?: unknown; value?: unknown }> }>("connection/protocol", { connectionId });
       const protocol = typeof result?.protocol === "string" ? result.protocol : "";
       if (protocol) {
+        cacheConnectionProtocol(connectionId, protocol);
         return {
           protocol,
           shell: typeof result.shell === "string" ? result.shell : "",
@@ -175,8 +177,15 @@ async function openSession(forceNew = false, bootRestore = false, isRetry = fals
   // 段只随 lifecycle connection/connect 走向 sidecar），SSH 形态先向 sidecar
   // 查询权威协议再路由——lifecycle 推送与 webview 创建存在固有竞态，用短重
   // 试吸收（恢复态标签的凭据重推更晚，窗口放宽到 ~5s，对齐 BOOT_RESTORE 节奏）。
-  if (connectionProtocol.value === "ssh" && connectionId.value) {
-    const stored = await resolveStoredConnectionProtocol(connectionId.value, bootRestore);
+  // 每次 open 都重新查询，而不是只在当前路由为 ssh 时查询：同一 connectionId
+  // 可能被宿主从 RDP/VNC 改成 SSH（或反向），storedConnectionProtocol 的旧值
+  // 会让缓存协议压过 sidecar 的权威答案，后端清理协议也救不回来。
+  if (connectionId.value) {
+    const targetConnectionId = connectionId.value;
+    const stored = await resolveStoredConnectionProtocol(targetConnectionId, bootRestore);
+    // The host can switch connections during the protocol query; never write
+    // the previous connection's protocol or route the new one with it.
+    if (connectionId.value !== targetConnectionId) return;
     const storedProtocol = stored.protocol;
     // 权威协议写回响应式状态（storedConnectionProtocol）：路由之外的连接级
     // 门控（isRdpConnection）也以它为准，否则真实宿主下 RDP 连接的 SSH 入口

@@ -56,7 +56,7 @@ impl RdpSessionRuntime {
         let width = request.width.unwrap_or(1280);
         let height = request.height.unwrap_or(800);
         validate_desktop_size(width, height)?;
-        let security = {
+        let mut security = {
             let prefs = crate::core::preferences::load_preferences(data_dir);
             resolve_security(
                 request.use_nla,
@@ -64,14 +64,23 @@ impl RdpSessionRuntime {
                 &prefs,
             )?
         };
+        // 交互式登录（issue #6）与 NLA 是一体两面：NLA 先在连接阶段用凭据完成
+        // 认证，Windows 随后多半仍会静默登录，登录界面不会出现。这条不变量放在
+        // sidecar 而不是只靠前端拼参数，外部调用方（MCP 等）也自动成立。
+        if request.autologon == Some(false) {
+            security.use_nla = false;
+        }
         let clipboard_enabled = request.clipboard.unwrap_or(true);
         let reconnect_attempts = request
             .reconnect_attempts
             .unwrap_or(DEFAULT_RECONNECT_ATTEMPTS)
             .min(MAX_RECONNECT_ATTEMPTS);
+        // 交互式登录的 sidecar 侧硬不变量（issue #6）：即使外部调用方传了密码
+        // （MCP/脚本），也不把它物化进 Client Info——该 PDU 不区分 NLA 开关，
+        // 早发就等于绕过「由用户在登录界面输入」的承诺。
         let password = request
             .password
-            .filter(|password| !password.is_empty())
+            .filter(|password| !password.is_empty() && request.autologon != Some(false))
             .map(Zeroizing::new);
         let session_id = uuid::Uuid::new_v4().to_string();
         let entry = Arc::new(RdpSessionEntry {
@@ -85,8 +94,10 @@ impl RdpSessionRuntime {
             width: AtomicU16::new(width),
             height: AtomicU16::new(height),
             use_nla: security.use_nla,
+            autologon: crate::sessions::rdp::wire::resolve_autologon(request.autologon),
             cert_policy: security.certificate_policy,
             clipboard_enabled,
+            compress_frames: AtomicBool::new(request.compress_frames.unwrap_or(false)),
             reconnect_attempts,
             created_at_secs: unix_now_secs(),
             generation: Arc::new(AtomicU64::new(0)),
@@ -126,6 +137,9 @@ impl RdpSessionRuntime {
                         *stored = Some(connection_id.to_string());
                     }
                 }
+                existing
+                    .compress_frames
+                    .store(request.compress_frames.unwrap_or(false), Ordering::Release);
                 crate::platform::diagnostics::log_rdp_debug(format!(
                     "rdp/start idempotent hit workbench={} -> reuse {existing_id}",
                     request.workbench_id
@@ -361,11 +375,24 @@ impl RdpSessionRuntime {
     /// Re-emits one composite full desktop after a webview remount. Incremental
     /// RDP patches cannot restore a renderer independently, so this never
     /// replays partial patches as if they were a complete scene.
-    pub async fn replay(&self, session_id: &str, emitter: &PluginEmitter) -> Result<Value, String> {
+    pub async fn replay(
+        &self,
+        session_id: &str,
+        compress_frames: bool,
+        emitter: &PluginEmitter,
+    ) -> Result<Value, String> {
         let entry = self.session(session_id).await?;
+        entry
+            .compress_frames
+            .store(compress_frames, Ordering::Release);
         let mut frame_state = entry.frame_state.lock().await;
         let Ok(frame) = frame_state.replay() else {
             return Ok(json!({ "frameCount": 0, "complete": false }));
+        };
+        let frame = if compress_frames {
+            compress_frame(frame)
+        } else {
+            frame
         };
         // Keep the state lock through publication. Realtime patch mutation and
         // replay now share one ordering boundary, so sequence N cannot be

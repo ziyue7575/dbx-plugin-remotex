@@ -3,14 +3,14 @@
   "manifest_version": 1,
   "id": "io.dbx.remotex",
   "name": "RemoteX",
-  "version": "0.1.1",
+  "version": "0.1.7",
   "publisher": "apolloqi",
   "description": "Support SSH, Telnet, VNC, RDP, serial and local shell, plus SFTP management, Docker panel, host monitoring, command management and more — a unified DBX terminal and remote desktop workbench.",
   "source": "https://github.com/apolloqi123/dbx-plugin-remotex",
   "homepage": "https://github.com/apolloqi123/dbx-plugin-remotex",
   "icon": "assets/plugin.svg",
   "engines": {
-    "host_api": ">=1.0.0"
+    "host_api": ">=1.5.0"
   },
   "permissions": [
     "host.events",
@@ -1173,6 +1173,20 @@
           }
         },
         {
+          "key": "rdp_interactive_logon",
+          "label": "Interactive sign-in",
+          "type": "boolean",
+          "binding": "config",
+          "default": false,
+          "description": "Open the Windows sign-in screen instead of logging on automatically. Use it when Windows hangs on 'Please wait'; NLA is turned off in this mode.",
+          "visible_when": {
+            "field": "protocol",
+            "one_of": [
+              "rdp"
+            ]
+          }
+        },
+        {
           "key": "shell",
           "label": "Shell",
           "type": "text",
@@ -1292,6 +1306,95 @@
       ]
     },
     {
+      "type": "mcp",
+      "id": "io.dbx.remotex.mcp",
+      "description": "SSH exec, SFTP and connection tools over saved DBX connections.",
+      "external_tools": true,
+      "toolsets": [
+        {
+          "id": "shell",
+          "title": "Remote shell",
+          "description": "Run commands, background tasks and terminal input over saved SSH connections."
+        },
+        {
+          "id": "files",
+          "title": "SFTP / files",
+          "description": "Browse, read, write and transfer files over SFTP."
+        },
+        {
+          "id": "connections",
+          "title": "Connections / hosts",
+          "description": "List saved connections and manage the plugin's known-hosts store."
+        }
+      ],
+      "tools": {
+        "ssh_exec": {
+          "toolset": "shell",
+          "access": "full"
+        },
+        "ssh_exec_sudo": {
+          "toolset": "shell",
+          "access": "full"
+        },
+        "ssh_multi_exec": {
+          "toolset": "shell",
+          "access": "full"
+        },
+        "ssh_terminal_input": {
+          "toolset": "shell",
+          "access": "full"
+        },
+        "ssh_run_bg": {
+          "toolset": "shell",
+          "access": "full"
+        },
+        "ssh_task_status": {
+          "toolset": "shell",
+          "access": "read"
+        },
+        "sftp_list_dir": {
+          "toolset": "files",
+          "access": "read"
+        },
+        "sftp_stat": {
+          "toolset": "files",
+          "access": "read"
+        },
+        "sftp_read_file": {
+          "toolset": "files",
+          "access": "read"
+        },
+        "sftp_write_file": {
+          "toolset": "files",
+          "access": "write"
+        },
+        "sftp_upload": {
+          "toolset": "files",
+          "access": "write"
+        },
+        "sftp_download": {
+          "toolset": "files",
+          "access": "write"
+        },
+        "ssh_list_connections": {
+          "toolset": "connections",
+          "access": "read"
+        },
+        "ssh_list_known_hosts": {
+          "toolset": "connections",
+          "access": "read"
+        },
+        "ssh_remove_known_host": {
+          "toolset": "connections",
+          "access": "write"
+        },
+        "ssh_close": {
+          "toolset": "connections",
+          "access": "write"
+        }
+      }
+    },
+    {
       "type": "command",
       "id": "open-local-terminal",
       "label": "RemoteX",
@@ -1358,6 +1461,9 @@
         },
         "io.dbx.remotex.tunnels.quick": {
           "label": "Start saved port forwards"
+        },
+        "io.dbx.remotex.mcp": {
+          "description": "SSH exec, SFTP and connection tools over saved DBX connections."
         }
       }
     },
@@ -1617,6 +1723,10 @@
             "env": {
               "label": "Variables de entorno",
               "description": "Variables de entorno adicionales, una línea NAME=value cada una. TERM, COLORTERM y TERM_PROGRAM los gestiona el terminal; las líneas vacías o mal formadas se ignoran."
+            },
+            "rdp_interactive_logon": {
+              "label": "Inicio de sesión interactivo",
+              "description": "Abre la pantalla de inicio de sesión de Windows en lugar de iniciar sesión automáticamente. Úsalo cuando Windows se quede en «Espera un momento»; en este modo se desactiva NLA."
             }
           },
           "actions": {
@@ -1652,6 +1762,9 @@
         },
         "io.dbx.remotex.tunnels.quick": {
           "label": "Iniciar redirecciones guardadas"
+        },
+        "io.dbx.remotex.mcp": {
+          "description": "Ejecuta comandos SSH y ofrece herramientas SFTP y de conexión sobre conexiones guardadas de DBX."
         }
       }
     },
@@ -1911,6 +2024,10 @@
             "env": {
               "label": "Variabili d'ambiente",
               "description": "Variabili d'ambiente aggiuntive, una riga NAME=value ciascuna. TERM, COLORTERM e TERM_PROGRAM sono gestite dal terminale; le righe vuote o malformate vengono ignorate."
+            },
+            "rdp_interactive_logon": {
+              "label": "Accesso interattivo",
+              "description": "Apre la schermata di accesso di Windows invece di accedere automaticamente. Usalo quando Windows resta su «Attendere…»; in questa modalità NLA è disattivato."
             }
           },
           "actions": {
@@ -1946,6 +2063,9 @@
         },
         "io.dbx.remotex.tunnels.quick": {
           "label": "Avvia inoltri salvati"
+        },
+        "io.dbx.remotex.mcp": {
+          "description": "Esegue comandi SSH e offre strumenti SFTP e di connessione sulle connessioni salvate in DBX."
         }
       }
     },
@@ -2205,6 +2325,10 @@
             "env": {
               "label": "環境変数",
               "description": "追加の環境変数（1 行に NAME=value）。TERM・COLORTERM・TERM_PROGRAM はターミナルが管理し、空行や不正な行は無視されます。"
+            },
+            "rdp_interactive_logon": {
+              "label": "対話サインイン",
+              "description": "自動ログオンせず Windows のサインイン画面を開きます。Windows が「しばらくお待ちください」のまま進まない場合に使用します。このモードでは NLA は無効になります。"
             }
           },
           "actions": {
@@ -2240,6 +2364,9 @@
         },
         "io.dbx.remotex.tunnels.quick": {
           "label": "保存済みポート転送を開始"
+        },
+        "io.dbx.remotex.mcp": {
+          "description": "保存済みの DBX 接続で SSH コマンドと SFTP・接続管理ツールを提供します。"
         }
       }
     },
@@ -2499,6 +2626,10 @@
             "env": {
               "label": "Variáveis de ambiente",
               "description": "Variáveis de ambiente adicionais, uma linha NAME=value cada uma. TERM, COLORTERM e TERM_PROGRAM são gerenciados pelo terminal; linhas vazias ou malformadas são ignoradas."
+            },
+            "rdp_interactive_logon": {
+              "label": "Entrada interativa",
+              "description": "Abre a tela de entrada do Windows em vez de entrar automaticamente. Use quando o Windows fica preso em «Aguarde»; neste modo o NLA é desativado."
             }
           },
           "actions": {
@@ -2534,15 +2665,18 @@
         },
         "io.dbx.remotex.tunnels.quick": {
           "label": "Iniciar encaminhamentos salvos"
+        },
+        "io.dbx.remotex.mcp": {
+          "description": "Executa comandos SSH e oferece ferramentas SFTP e de conexão sobre conexões salvas do DBX."
         }
       }
     },
     "zh-CN": {
-      "name": "RemoteX",
+      "name": "终端远程X",
       "description": "支持SSH、Telnet、VNC、RDP、串口与本地 Shell ，sftp管理、docker面板、主机监控、命令管理等多项便捷功能，统一的 DBX 终端与远程桌面工作台。",
       "contributions": {
         "io.dbx.remotex.connection": {
-          "label": "RemoteX",
+          "label": "终端远程X",
           "description": "SSH、Telnet、VNC、RDP、串口与 RemoteX 共用一个连接入口。在表单内选择协议，主机、端口与凭据会随协议切换。",
           "fields": {
             "display_name": {
@@ -2793,6 +2927,10 @@
             "env": {
               "label": "环境变量",
               "description": "追加的环境变量，每行一条 NAME=value。TERM、COLORTERM、TERM_PROGRAM 由终端托管；空行与格式非法的行将被忽略。"
+            },
+            "rdp_interactive_logon": {
+              "label": "交互式登录",
+              "description": "不自动登录，改为停在 Windows 登录界面手动输入。适用于 Windows 一直停在「请稍等」的情况；此模式会关闭 NLA。"
             }
           },
           "actions": {
@@ -2807,7 +2945,7 @@
           }
         },
         "io.dbx.remotex.workbench": {
-          "label": "RemoteX",
+          "label": "终端远程X",
           "description": "终端、SFTP 文件管理与远程运维。"
         },
         "io.dbx.remotex.files": {
@@ -2815,7 +2953,7 @@
           "description": "通过 SFTP 访问远程文件系统。"
         },
         "open-local-terminal": {
-          "label": "RemoteX",
+          "label": "终端远程X",
           "description": "在本机打开一个终端。"
         },
         "local-terminal-entrypoints": {},
@@ -2828,15 +2966,18 @@
         },
         "io.dbx.remotex.tunnels.quick": {
           "label": "启用所有已保存端口映射"
+        },
+        "io.dbx.remotex.mcp": {
+          "description": "通过 DBX 已保存连接执行 SSH 命令，并提供 SFTP 与连接管理工具。"
         }
       }
     },
     "zh-TW": {
-      "name": "RemoteX",
+      "name": "终端远程X",
       "description": "支援 SSH、Telnet、VNC、RDP、序列埠與本機 Shell，SFTP 管理、Docker 面板、主機監控、指令管理等多項便捷功能，統一的 DBX 終端與遠端桌面工作台。",
       "contributions": {
         "io.dbx.remotex.connection": {
-          "label": "RemoteX",
+          "label": "终端远程X",
           "description": "SSH、Telnet、VNC、RDP、序列埠與 RemoteX 共用一個連線入口。在表單內選擇協定，主機、連接埠與憑證會隨協定切換。",
           "fields": {
             "display_name": {
@@ -3087,6 +3228,10 @@
             "env": {
               "label": "環境變數",
               "description": "附加的環境變數，每行一條 NAME=value。TERM、COLORTERM、TERM_PROGRAM 由終端機託管；空行與格式非法的行將被忽略。"
+            },
+            "rdp_interactive_logon": {
+              "label": "互動式登入",
+              "description": "不自動登入，改為停在 Windows 登入畫面手動輸入。適用於 Windows 一直停在「請稍等」的情況；此模式會關閉 NLA。"
             }
           },
           "actions": {
@@ -3101,7 +3246,7 @@
           }
         },
         "io.dbx.remotex.workbench": {
-          "label": "RemoteX",
+          "label": "终端远程X",
           "description": "終端、SFTP 檔案管理與遠端維運。"
         },
         "io.dbx.remotex.files": {
@@ -3109,7 +3254,7 @@
           "description": "透過 SFTP 存取遠端檔案系統。"
         },
         "open-local-terminal": {
-          "label": "RemoteX",
+          "label": "终端远程X",
           "description": "在本機開啟一個終端。"
         },
         "local-terminal-entrypoints": {},
@@ -3122,6 +3267,9 @@
         },
         "io.dbx.remotex.tunnels.quick": {
           "label": "啟用所有已儲存連接埠映射"
+        },
+        "io.dbx.remotex.mcp": {
+          "description": "透過 DBX 已儲存連線執行 SSH 指令，並提供 SFTP 與連線管理工具。"
         }
       }
     }
