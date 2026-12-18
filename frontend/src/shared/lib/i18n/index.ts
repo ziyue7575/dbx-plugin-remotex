@@ -38,6 +38,10 @@ import otpPanel from "./messages/supplemental/otpPanel";
 import { sftpHotkeysMessages } from "./messages/supplemental/sftpHotkeys";
 import { sftpRelayMessages } from "./messages/supplemental/sftpRelay";
 import { monitorSplitGroupMessages } from "./messages/supplemental/monitorSplitGroup";
+import aiPanel from "./messages/supplemental/aiPanel";
+import aiAgent from "./messages/supplemental/aiAgent";
+import aiHistory from "./messages/supplemental/aiHistory";
+import aiComposer from "./messages/supplemental/aiComposer";
 import dockerPanel from "./messages/supplemental/dockerPanel";
 import dockerMonitor from "./messages/supplemental/dockerMonitor";
 import importWizard from "./messages/supplemental/importWizard";
@@ -110,6 +114,10 @@ telnet,
 x11,
 startupCommands,
 otpPanel,
+aiPanel,
+aiAgent,
+aiHistory,
+aiComposer,
 dockerPanel,
 monitorSplitGroupMessages,
 sftpRelayMessages,
