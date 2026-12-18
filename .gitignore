@@ -34,3 +34,6 @@ RELEASE-PLAYBOOK.local.md
 # 本地工具产物
 .playwright-mcp/
 frontend/vendor/fig-specs/spec-manifest.generated.js
+
+
+.openidea
