@@ -8,15 +8,17 @@ import dockerRowMenuSource from "../../features/docker/components/DockerRowMenu.
 import dockerEngineSource from "../../features/docker/components/DockerEnginePopover.vue?raw";
 import dockerConfirmSource from "../../features/docker/components/DockerConfirmDialog.vue?raw";
 import type { SshWorkbenchPaneOrder } from "../lib/workbenchLayout";
+import type { RightPanelView } from "./state/useSftpState";
 
 function options() {
   return {
     paneOrder: ref<SshWorkbenchPaneOrder>("terminal-left"),
     sftpPaneOpen: ref(true),
-    rightPanelView: ref<"sftp" | "metrics">("sftp"),
+    rightPanelView: ref<RightPanelView>("sftp"),
     dockerPaneOpen: ref(false),
     localUiMode: ref(false),
     isRdpConnection: ref(false),
+    isVncConnection: ref(false),
     connected: ref(true),
     metricsOpen: () => false,
     openMetrics: vi.fn(),
@@ -50,10 +52,55 @@ describe("workbench panels", () => {
     expect(input.sftpPaneOpen.value).toBe(false);
   });
 
+  it("toggles the AI panel and allows it in local shell mode", () => {
+    const input = options();
+    input.sftpPaneOpen.value = false;
+    const panels = useWorkbenchPanels(input);
+    panels.toggleAiPanel();
+    expect(input.rightPanelView.value).toBe("ai");
+    expect(input.sftpPaneOpen.value).toBe(true);
+    panels.toggleAiPanel();
+    expect(input.sftpPaneOpen.value).toBe(false);
+
+    const local = options();
+    local.localUiMode.value = true;
+    local.sftpPaneOpen.value = false;
+    useWorkbenchPanels(local).toggleAiPanel();
+    expect(local.rightPanelView.value).toBe("ai");
+    expect(local.sftpPaneOpen.value).toBe(true);
+  });
+
+  it("refuses to open the AI panel for remote desktop connections", () => {
+    const rdp = options();
+    rdp.isRdpConnection.value = true;
+    useWorkbenchPanels(rdp).toggleAiPanel();
+    expect(rdp.rightPanelView.value).toBe("sftp");
+
+    const vnc = options();
+    vnc.isVncConnection.value = true;
+    useWorkbenchPanels(vnc).openRightPanel("ai");
+    expect(vnc.rightPanelView.value).toBe("sftp");
+  });
+
   it("refuses to open the container pane for RDP connections", () => {
     const input = options();
     input.isRdpConnection.value = true;
     const panels = useWorkbenchPanels(input);
+    panels.toggleDockerPane();
+    expect(input.dockerPaneOpen.value).toBe(false);
+  });
+
+  it("treats VNC like RDP: no right panel and no container split", () => {
+    const input = options();
+    input.isVncConnection.value = true;
+    const panels = useWorkbenchPanels(input);
+    panels.closeRightPanel();
+    input.sftpPaneOpen.value = false;
+    panels.openRightPanel("sftp");
+    expect(input.sftpPaneOpen.value).toBe(false);
+    panels.openRightPanel("metrics");
+    expect(input.sftpPaneOpen.value).toBe(false);
+    expect(input.openMetrics).not.toHaveBeenCalled();
     panels.toggleDockerPane();
     expect(input.dockerPaneOpen.value).toBe(false);
   });

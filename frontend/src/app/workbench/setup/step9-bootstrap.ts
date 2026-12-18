@@ -31,12 +31,12 @@ export function installWorkbenchBootstrap(deps: Deps) {
   editorConfig, fileMenuProtected, folderUploadSupported, followDirectory, handleBinary, handleDockerOpenInTerminal,
   handleHostFileDrop, handlePluginEvent, hideTooltip, historyPanelOpen, historyScope, hostContext,
   hostFontObserver, hostKeyPrompt, hydrateHighlightRules, hydratePrefs, hydrateQuickCommands, initialState,
-  initializeSftpTree, isArchiveName, isLocalMode, isRdpConnection, isRdpResolutionActive, loadSftpDetails,
+  initializeSftpTree, isArchiveName, isLocalMode, isRdpConnection, isVncConnection, isRdpResolutionActive, loadSftpDetails,
   currentDirectoryRows, loadingFiles, localCanSave, localSession, localShellRestored, localState,
   localUiMode, locale, mappedEditorIdFor, measureLatency, metrics, metricsDistroBadge,
   metricsLoading, metricsView, onDocumentClickCapture, onDocumentClickCloseMenus, onDocumentKeydown, onDocumentMouseDownCapture,
   onResumeFilePicked, onTooltipFocusIn, onTooltipFocusOut, onTooltipOut, onTooltipOver,
-  openAuditLog, openCommandSessionTab, openConnectionSurface, openCopiedSessionTab, openLocalShellSurface,
+  openAuditLog, openCommandSessionTab, openConnectionSurface, openCopiedSessionTab, openLocalShellSurface, openRightPanel,
   openRemoteFileTransfer, remoteFileTransfer, remoteFileTransferOpen, pasteVncWithFileClipboard, probeVncRemoteClipboard,
   openLocalShellSurfaceMenu, openLocalTerminalTab, openNewSessionTab, openSession, openSessionShellPick, openSessionShellPrefs,
   openSettings, openTransferTarget, paneDirection, paneOrder, panelSurface, pasteBusy,
@@ -48,7 +48,8 @@ export function installWorkbenchBootstrap(deps: Deps) {
   rdpWindowProportionPreset, enableRdpAutoFit, rdpWriteRemoteClipboard, readTerminalSuggestionAnchor, reattachLocalSession, reattachVncSession, reconnectNow,
   refreshTransferPanel, removeLocalShellEnvRow, renameDraft, renameSubmitting, requestHostReopenConnection, requestLocalTerminal,
   resetDragHighlightOnWindowLeave, resetTransportReuseState, resolvePasteConfirm, resolvePendingConfirmDialog, restartLocalTerminal, restoreUiState,
-  restored, revealTransferTarget, rightPanelView, scheduleFit, searchOpen, selectedEntries,
+  restored, resolveStoredConnectionProtocol, revealTransferTarget, rightPanelView, scheduleFit, searchOpen, selectedEntries,
+  storedConnectionProtocol,
   selectedPath, selectedUriSet, sendQuickCommand, sendSudoRefresh, serialBinaryInput, serialLastSequence,
   serialPendingFrames, serialSession, serialState, session, setLocalShellCwd, setLocalShellEnv,
   setLocalShellIntegrationPref, setLocalShellPref, sftpBookmarks, sftpClipboard, sftpDragDropTarget, sftpFiltersActive,
@@ -57,8 +58,8 @@ export function installWorkbenchBootstrap(deps: Deps) {
   showTransferHistoryMenu, sort, splitRatio, startLocalTerminal, stopAgentPromptTimer, stopCommandMarkerTick,
   sudoMode, suggestionOpen, t, telnetLastSequence, telnetPendingFrames, telnetSession,
   telnetState, terminal, terminalError, terminalHost, terminalHotkeys, terminalState,
-  terminalTransferBusy, toggleAgentModeMenu, toggleBatchBar, toggleConnectionInfo, toggleDockerPane, toggleForwardsMenu,
-  toggleLocalTerminal, toggleMetricsPanel, togglePaneOrder, togglePanelPaletteMenu, togglePanelToolbar,
+  terminalTransferBusy, terminalCwd, toggleAgentModeMenu, toggleBatchBar, toggleConnectionInfo, toggleDockerPane, toggleForwardsMenu,
+  toggleAiPanel, toggleLocalTerminal, toggleMetricsPanel, togglePaneOrder, togglePanelPaletteMenu, togglePanelToolbar,
   toggleQuickMenu, toggleRdpPasteMenu, toggleRdpFileHintMenu, toggleRdpResolutionMenu, toggleRecording, toggleRecordings,
   toggleSessionMenu, toggleSftpPane, toggleTransferPanel, toggleTransferPause,
   trackStableFocus, uploadAckWaiters, visibleColumns, workbenchId, writeWorkbenchState,
@@ -77,6 +78,7 @@ export function installWorkbenchBootstrap(deps: Deps) {
     applyHostDragState: hostDrag.applyHostDragState,
     onHostDragMessage: hostDrag.onHostDragMessage,
     openSession, attachSession, requestHostReopenConnection, resetTransportReuseState,
+    storedConnectionProtocol, resolveStoredConnectionProtocol,
     localSession, localState, localShellRestored, startLocalTerminal, reattachLocalSession,
     telnetSession, telnetState, telnetLastSequence, telnetPendingFrames,
     reattachVncSession, rdpSession, rdpState,
@@ -99,6 +101,7 @@ export function installWorkbenchBootstrap(deps: Deps) {
     aiBridgeReady, aiBridgeOk, folderUploadSupported, resetDragHighlightOnWindowLeave,
     // 卸载标志与终端诊断计时器是 App 的 `let` 本体，经回调写穿。
     markDisposed: () => { M.disposed = true; },
+    isDisposed: () => M.disposed,
     clearTerminalDiagTimer: () => window.clearInterval(M.terminalDiagTimer),
   });
 
@@ -191,6 +194,7 @@ export function installWorkbenchBootstrap(deps: Deps) {
     toggleForwardsMenu,
     applyAgentMode,
     toggleMetricsPanel,
+    toggleAiPanel,
     toggleRecording,
     toggleRecordings,
     cancelRecordCountdown,
@@ -267,11 +271,48 @@ export function installWorkbenchBootstrap(deps: Deps) {
   const sidePanelShell = computed(() => ({
     open: sftpPaneOpen.value,
     isRdpConnection: isRdpConnection.value,
+    isVncConnection: isVncConnection.value,
     rightPanelView: rightPanelView.value,
     localUiMode: localUiMode.value,
     dragActive: dragActive.value,
     sftpViewActive: sftpViewActive.value,
   }));
+
+  // AI 助手面板的执行目标：本地 shell 会话优先，否则当前 SSH 会话。只读位
+  // 用于面板文案（「只读连接」提示），真正判定在 sidecar 每次 exec 时重做。
+  const sidePanelAi = computed(() => {
+    const incomingPrompt = deps.ctx.sftp.aiIncomingPrompt.value;
+    const consumeIncomingPrompt = deps.ctx.sftp.consumeAiIncomingPrompt;
+    const localId = localUiMode.value ? localSession.value?.sessionId ?? "" : "";
+    if (localId) {
+      return {
+        sessionId: localId,
+        target: "local" as const,
+        readOnly: false,
+        connectionId: "",
+        cwd: terminalCwd.value || "",
+        incomingPrompt,
+        consumeIncomingPrompt,
+      };
+    }
+    return {
+      sessionId: session.value?.sessionId ?? "",
+      target: "ssh" as const,
+      readOnly: !canWrite.value,
+      connectionId: connectionId.value ?? "",
+      cwd: terminalCwd.value || "",
+      incomingPrompt,
+      consumeIncomingPrompt,
+    };
+  });
+
+  /** 终端失败命令 AI 排查：把诊断 prompt 绑定当前执行目标后入队，并打开
+   *  插件 AI 助手面板；目标切换/面板关闭时排队请求会失效清理。 */
+  function openAssistantWithPrompt(prompt: string) {
+    const target = sidePanelAi.value;
+    deps.ctx.sftp.queueAiIncomingPrompt(prompt, `${target.target}:${target.sessionId}`);
+    openRightPanel("ai");
+  }
 
   const sidePanelMetrics = computed(() => ({
     openMonitorSplits: deps.openMonitorSplits,
@@ -337,7 +378,8 @@ export function installWorkbenchBootstrap(deps: Deps) {
   return {
     hostDrag, mount, unmount, dismissPromptHints, promptHintsEnabled, promptHintsLineEmpty, promptHintsAnchor, markTerminalOutputActive,
     promptHintsHistoryKey, promptHintsCompletionsKey, promptHintsVisible, setPromptHintsEnabled, dismissPromptHintsNow, interactivePromptGatePending, resetPromptHintsQuiet, disposePromptHints,
-    toolbarActions, sidePanelShell, sidePanelMetrics, sidePanelSftp,
+    toolbarActions, sidePanelShell, sidePanelAi, sidePanelMetrics, sidePanelSftp,
+    openAssistantWithPrompt,
     remoteFileTransfer, remoteFileTransferOpen, openRemoteFileTransfer, pasteVncWithFileClipboard, probeVncRemoteClipboard,
   };
 }

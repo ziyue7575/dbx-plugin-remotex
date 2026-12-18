@@ -133,7 +133,7 @@
 
 | 方法 | 说明 |
 | --- | --- |
-| `docker/list` `docker/action` `docker/stats` `docker/stats/limits` | 容器列表、生命周期操作、资源统计与限制 |
+| `docker/list` `docker/resources` `docker/action` `docker/stats` `docker/stats/limits` | 容器列表 `docker/list`（单次 `ps` 快速轮询）与按需资源列表 `docker/resources`（镜像/卷/网络）、生命周期操作、资源统计与限制 |
 | `docker/logs` `docker/logs/start` `docker/logs/stop` `docker/logs/close` | 日志拉取与跟随 |
 | `docker/terminal/open` `docker/terminal/resize` `docker/terminal/close` | 容器 PTY |
 | `docker/files/list` `docker/files/stat` `docker/files/cleanup` `docker/files/export` `docker/files/import` `docker/files/prepareUpload` `docker/files/saveLocal` | 容器文件浏览与导入导出 |
@@ -156,6 +156,10 @@
 | `rdp/set-clipboard` | 文本剪贴板写入 |
 | `rdp/clipboard-files/begin` `rdp/clipboard-files/chunk` `rdp/clipboard-files/commit` `rdp/clipboard-files/archive` `rdp/clipboard-files/status` `rdp/clipboard-files/read` `rdp/clipboard-files/download` `rdp/clipboard-files/clear` `rdp/clipboard-files/abort` | 文件剪贴板分块传输 |
 | `vnc/start` `vnc/close` `vnc/reconnect` `vnc/resize` `vnc/write` `vnc/input` `vnc/replay` `vnc/list` `vnc/set-clipboard` | VNC 会话生命周期、输入、回放、剪贴板 |
+
+`vnc/resize` 接受可选 `requestId`（数字）；sidecar 在 `vnc/desktop/resize` 中原样回显，前端据此把成功/失败归因到具体请求（自动匹配与手动分辨率可能目标尺寸相同）。
+
+`vnc/start` 可选 `username`：填写后 sidecar 使用 Apple Remote Desktop（RFB 安全类型 30）登录 macOS 账号，绕过纯 VNC 认证只会停留在登录窗口的问题；此时密码不再受 8 字节传统 VNC 限制。未填写时保持原有 VNC-Auth 行为。可选 `useStoredCredentials`（默认 `true`）：仅当目标 host 与连接记录一致时从 lifecycle 暂存凭据回填；VNC 弹窗路径显式传 `false`，避免用户改 host/清空账号后仍使用旧凭据。
 
 ### 文件传输服务
 
@@ -189,6 +193,12 @@
 | `mcp/tools` `mcp/call` `mcp/settings/get` `mcp/settings/set` | MCP 工具发现、执行与设置 |
 | `contextMenu/manage-tunnels` `contextMenu/resolve/manage-tunnels` | 宿主连接右键菜单：管理转发 |
 | `completion/execute` | 命令补全执行面 |
+| `ai/agents/detect` `ai/agents/verify` `ai/agents/custom/save` `ai/agents/custom/delete` `ai/session/open` `ai/tool/exec` `ai/tool/resolve` | AI 助手执行面：本机 Agent 目录探测（安装命令 + ACP 握手状态）与自定义 Agent 持久化/连接验证、执行目标解析、命令权限门与审批落决（`run_command` 唯一工具，审计记 `ai.run_command`） |
+| `ai/acp/prompt` `ai/acp/models` `ai/acp/poll` `ai/acp/resolve` `ai/acp/cancel` `ai/acp/reset` | AI 助手本机 Agent（ACP）通道：按 `key` 维护本机 `opencode acp` 等 Agent 进程，作为纯文本规划器（`textOnly`；OpenCode 注入禁用内置工具的配置）；`prompt` 启动回合、`poll` 读取文本/状态、`resolve`/`cancel`/`reset` 处理异常权限请求与会话清理；`models` 读取本机 Agent 的 ACP 模型列表（`configOptions`），`prompt` 可带 `model` 选择模型；模型提出的 `run_command` 由 `ai/tool/exec` 在当前工作台会话（SSH 服务器或本地 shell）按权限门执行 |
+| `ai/history/list` `ai/history/get` `ai/history/save` `ai/history/delete` | AI 助手历史会话：按服务器 `serverKey`（SSH connectionId / `local`）隔离存储于 `ai-history.json`，按会话/消息/字节/服务器上限淘汰最旧记录；`list` 返回标题/预览/条数元数据，`get` 返回消息体 |
+| `ai/context/list` `ai/context/read` | AI 助手输入区的 `@` 文件上下文：`list` 浏览当前工作台会话目录（SSH 走 SFTP、本地 shell 走 DBX 主机文件系统；未传 `path` 时优先用绝对 `cwd`，SSH 的 `cwd` 列举失败回退 home，显式 `path` 优先且失败报错；目录项上限 500，本地排序截断后只为保留文件取大小），`read` 读取文本正文（默认 64 KB、上限 256 KB，含 NUL 的二进制文件拒绝附加） |
+| `ai/skills/list` `ai/skills/read` | AI 助手本地 Skill：扫描 `~/.agents/skills`、`~/.config/opencode/skills`、`~/.claude/skills`、`~/.codex/skills` 与项目内同名目录的 `SKILL.md`（symlink 可用、按 canonical 去重；跨目录同名返回 `duplicates` 供前端警示），`read` 只允许读取扫描根下的 `SKILL.md`，正文注入规划器系统提示词 |
+| `ai/acp/commands` | 读取本机 ACP Agent 声明的斜杠命令（`available_commands_update` 的 `name`/`description`），用于输入区 `/` 命令菜单；命令仍以用户文本形式进入规划器，不直接执行 Agent 内置工具 |
 | `workbench/close` | 关闭工作台 |
 | `import/preview/start` `import/preview/finish` `import/preview/cancel` | 第三方连接导入预览 |
 
@@ -211,6 +221,7 @@
 | `serial/upload/progress` | 上传进度 |
 | `vnc/session/state` | VNC 状态 |
 | `vnc/pointer` | 远端指针位置 |
+| `vnc/desktop/resize` | `sessionId`、`success`、`supported`（`true`/`false`/`null`）、`width`、`height`、可选 `reason`、可选 `requestId`（回显 `vnc/resize` 请求号，用于把结果归因到具体请求；自动与手动请求可能目标尺寸相同）。`supported=false` 表示服务端永不支持动态尺寸（如 macOS 屏幕共享），`null` 表示超时/状态未知可稍后重试；失败时 `width/height` 为请求值，成功时为服务端采纳值。`reason` 取值：`unsupported`、`unsupported-layout`、`denied`、`invalid-dimensions`、`busy`、`dispatch-timeout`、`timeout`、`uncertain`、`disconnected` |
 | `rdp/session/state` | RDP 状态 |
 | `rdp/clipboard` | 剪贴板内容 |
 | `sftp/transfer/progress` | 传输进度 |
@@ -266,6 +277,19 @@
 
 共 9 字节头。输入方向以 `[stream][sequence][data]` 发送，输出方向同样带序号。
 前端发现序号缺口时调用对应 `.../terminal/replay` 补拉。
+
+### VNC / RDP 帧补丁
+
+`vnc/frame/<sessionId>` 与 `rdp/frame/<sessionId>` 共用同一补丁格式：
+
+- **单矩形帧**（旧/兼容）：`44 字节头 | payload`。头字段全部 little-endian：`sequence:u64`、`desktopWidth:u32`、`desktopHeight:u32`、`x:u32`、`y:u32`、`width:u32`、`height:u32`、`stride:u32`、`pixelFormat:u32`（`2` = RGBA8888）、`payloadLength:u32`。
+- **批量帧**（VNC 默认；多个矩形共用一条二进制消息）：头结构相同，但 `pixelFormat=3`、`payloadLength` 槽位改为 `rectCount`；随后是 `rectCount` 个 24 字节子头（`x/y/width/height/stride/payloadLength`，均 `u32 LE`）+ 各自 payload。桌面尺寸与 `sequence` 对整批共用。
+
+macOS 屏幕共享一次刷新会下发数百个小瓦片；sidecar 按 8ms 泵周期把同一批矩形合并为一条批量帧，消息数下降 1–2 个数量级，前端在一次 rAF 内绘完。两者都允许 `payloadLength ≥ stride × height`（行对齐填充）。
+
+压缩扩展：单矩形帧 `pixelFormat=5` 表示 payload 是 `stride × height` RGBA 的 zlib 流；批量帧若某矩形 `payloadLength` 最高位为 1，表示该矩形 payload 是 zlib 流（低 31 位为压缩长度），前端解压后校验解压长度必须等于 `stride × height`。旧前端不识别这些格式时由 sidecar 的批量能力协商回退到未压缩格式。前端解压到自行分配、大小精确的输出缓冲（单帧上限 64 MiB，单批累计上限 128 MiB），膨胀超出声明尺寸的流直接拒帧。
+
+能力协商：`vnc/start` 的 `batchFrames`、`rdp/start` 与 `rdp/replay` 的 `compressFrames` 由前端声明；缺省为 false，旧 webview 重挂时会回退未压缩帧。
 
 ### 上传/下载块
 

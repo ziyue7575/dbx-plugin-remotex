@@ -70,8 +70,13 @@ pub(crate) struct RdpSessionEntry {
     pub(crate) width: AtomicU16,
     pub(crate) height: AtomicU16,
     pub(crate) use_nla: bool,
+    /// 服务端自动登录（INFO_AUTOLOGON）。false = 在 Windows 登录界面手动输入，
+    /// 用于绕过「卡在请稍等」的服务端会话/配置文件问题。
+    pub(crate) autologon: bool,
     pub(crate) cert_policy: CertPolicy,
     pub(crate) clipboard_enabled: bool,
+    /// Frontend can inflate zlib single-frame payloads (old webviews false).
+    pub(crate) compress_frames: AtomicBool,
     pub(crate) reconnect_attempts: u32,
     pub(crate) created_at_secs: u64,
     /// Bumped before every (re)connect; superseded workers exit without
