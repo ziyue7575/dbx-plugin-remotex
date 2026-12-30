@@ -39,6 +39,7 @@ import { sftpHotkeysMessages } from "./messages/supplemental/sftpHotkeys";
 import { sftpRelayMessages } from "./messages/supplemental/sftpRelay";
 import { monitorSplitGroupMessages } from "./messages/supplemental/monitorSplitGroup";
 import aiPanel from "./messages/supplemental/aiPanel";
+import aiPanelEmpty from "./messages/supplemental/aiPanelEmpty";
 import aiAgent from "./messages/supplemental/aiAgent";
 import aiHistory from "./messages/supplemental/aiHistory";
 import aiComposer from "./messages/supplemental/aiComposer";
@@ -65,6 +66,7 @@ import terminalTabs from "./messages/supplemental/terminalTabs";
 import editorFind from "./messages/supplemental/editorFind";
 import editSave from "./messages/supplemental/editSave";
 import forwarding from "./messages/supplemental/forwarding";
+import home from "./messages/supplemental/home";
 
 export type WorkbenchLocale = "en" | "es" | "it" | "ja" | "pt-BR" | "zh-CN" | "zh-TW";
 
@@ -115,6 +117,7 @@ x11,
 startupCommands,
 otpPanel,
 aiPanel,
+aiPanelEmpty,
 aiAgent,
 aiHistory,
 aiComposer,
@@ -144,6 +147,7 @@ terminalTabs,
 editorFind,
 editSave,
 forwarding,
+home,
 ];
 for (const table of supplementalTables) {
   for (const locale of Object.keys(table)) {
