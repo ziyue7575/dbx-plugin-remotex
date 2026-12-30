@@ -33,6 +33,16 @@ const commandStart = ref(0);
 const commandQuery = ref("");
 const commandIndex = ref(0);
 
+// 中文/日文等输入法（IME）组合态：event.isComposing 在部分浏览器（尤其
+// Safari 的 compositionend 之后补发的确认回车）不可靠，必须自己用
+// compositionstart/compositionend 追踪，并兼容 keyCode === 229 的合成键事件。
+const composing = ref(false);
+let compositionEndedAt = 0;
+/** compositionend 后紧跟的确认回车在 Safari/Chrome 上可能变成普通 keydown
+ *  （isComposing=false、keyCode=13）。短暂窗口内吞掉这一下，避免把“选词
+ *  确认”误当发送或斜杠命令选择。 */
+const COMPOSITION_ENTER_GRACE_MS = 100;
+
 const localCommand = computed(() => {
   const text = draft.value.trim();
   return text === "/clear" || text === "/skills";
@@ -145,7 +155,37 @@ function onInput() {
   resize();
 }
 
+function onCompositionStart() {
+  composing.value = true;
+  compositionEndedAt = 0;
+}
+
+function onCompositionEnd() {
+  composing.value = false;
+  compositionEndedAt = Date.now();
+}
+
+function onBlur() {
+  // 某些浏览器在失焦时不会补发 compositionend，避免 composing 卡在 true
+  // 导致之后所有回车都被吞。
+  composing.value = false;
+}
+
 function onKeydown(event: KeyboardEvent) {
+  // 输入法组合期间的按键（含回车选候选、keyCode === 229 的合成事件）不进入
+  // 发送/命令选择逻辑；也不 preventDefault，避免打断候选上屏。
+  if (composing.value || event.isComposing || event.keyCode === 229) return;
+  if (event.key === "Enter" && compositionEndedAt) {
+    const elapsed = Date.now() - compositionEndedAt;
+    compositionEndedAt = 0;
+    if (elapsed >= 0 && elapsed <= COMPOSITION_ENTER_GRACE_MS) {
+      // compositionend 后紧跟的确认回车：吞掉，要求用户再按一次 Enter。
+      event.preventDefault();
+      return;
+    }
+  } else if (event.key !== "Enter") {
+    compositionEndedAt = 0;
+  }
   if (commandOpen.value) {
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
@@ -156,7 +196,6 @@ function onKeydown(event: KeyboardEvent) {
       return;
     }
     if (event.key === "Enter" || event.key === "Tab") {
-      if (event.isComposing) return;
       const command = filteredCommands.value[commandIndex.value];
       if (command) {
         event.preventDefault();
@@ -170,7 +209,7 @@ function onKeydown(event: KeyboardEvent) {
       return;
     }
   }
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+  if (event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
     submit();
   }
@@ -197,6 +236,9 @@ function onKeydown(event: KeyboardEvent) {
         :disabled="!!disabledReason"
         @input="onInput"
         @click="updateCommands"
+        @compositionstart="onCompositionStart"
+        @compositionend="onCompositionEnd"
+        @blur="onBlur"
         @keydown="onKeydown"
       />
       <div class="ai-composer-bar">
@@ -259,6 +301,8 @@ function onKeydown(event: KeyboardEvent) {
   flex-direction: column;
   gap: 5px;
   padding: 8px 10px 10px;
+  /* 按输入区自身宽度（而非视口）切换窄面板工具条形态。 */
+  container-type: inline-size;
 }
 .ai-composer-card {
   position: relative;
@@ -300,7 +344,7 @@ function onKeydown(event: KeyboardEvent) {
 .ai-composer-bar {
   display: flex;
   min-width: 0;
-  align-items: center;
+  align-items: flex-end;
   gap: 6px;
   justify-content: space-between;
 }
@@ -308,14 +352,15 @@ function onKeydown(event: KeyboardEvent) {
   display: flex;
   min-width: 0;
   flex: 1;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
-  overflow: hidden;
 }
 .ai-composer-tools :deep(.ai-chip) {
   display: inline-flex;
   max-width: 100%;
   min-width: 0;
+  flex: 0 1 auto;
   align-items: center;
   gap: 5px;
   border: 0;
@@ -326,6 +371,35 @@ function onKeydown(event: KeyboardEvent) {
   font-size: 11px;
   line-height: 1;
   white-space: nowrap;
+}
+.ai-composer-tools :deep(.ai-chip > svg) {
+  flex: 0 0 auto;
+}
+/* 窄面板：次要选择器（技能 / Agent / 权限档）收成图标，title 仍带完整名称与说明；
+   模型选择器保留可读宽度并优先占满剩余空间，绝不把标签挤成只剩一个字。 */
+@container (max-width: 560px) {
+  .ai-composer-tools :deep(.ai-chip-compact .ai-chip-label) {
+    display: none;
+  }
+  .ai-composer-tools :deep(.ai-chip-compact) {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+  .ai-composer-tools :deep(.ai-model-trigger) {
+    min-width: 88px;
+  }
+}
+@container (max-width: 380px) {
+  .ai-composer-tools :deep(.ai-model-trigger) {
+    flex: 1 1 96px;
+  }
+}
+/* 极窄面板：模型独占一行（排到图标之后），彻底避免模型名被截断。 */
+@container (max-width: 360px) {
+  .ai-composer-tools :deep(.ai-model-trigger) {
+    flex: 1 1 100%;
+    order: 10;
+  }
 }
 .ai-composer-tools :deep(.ai-chip:hover:not(:disabled)) {
   background: color-mix(in srgb, var(--foreground) 8%, transparent);
