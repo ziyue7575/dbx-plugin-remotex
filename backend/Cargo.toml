@@ -1,6 +1,6 @@
 [package]
 name = "dbx-plugin-sshx"
-version = "2.0.0-beta.1"
+version = "0.1.9"
 edition = "2021"
 license = "MIT"
 authors = ["apolloqi"]
@@ -150,6 +150,9 @@ sspi = { path = "vendor/sspi" }
 
 [dev-dependencies]
 tempfile = "3"
+# `tokio::time::pause`/`advance` let the ACP inactivity-watchdog tests move
+# virtual time instead of sleeping for real minutes.
+tokio = { version = "1", features = ["test-util"] }
 
 # Test-only: key generation for the known_hosts TOFU loop tests. rand 0.10
 # already rides the dependency tree via russh; this adds no runtime weight.
